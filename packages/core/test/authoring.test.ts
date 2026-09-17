@@ -14,6 +14,7 @@ import * as runtimeModule from '../src/orchestrator/runtime.js';
 import * as batchModule from '../src/secrets/batchResolve.js';
 import { AUTHORING_ROOT, memoryRoot } from '../src/authoring/memoryRoot.js';
 import { validateAuthoringWithPlugins } from '../src/orchestrator/validateAuthoring.js';
+import type { ResolvedGraph } from '../src/types/core.js';
 
 vi.mock('node:fs/promises', async (original) => ({
   ...(await original<typeof fs>()),
@@ -295,6 +296,28 @@ describe('offline authoring acceptance', () => {
     const report = await validateAuthoring(tree);
     expect(report.semantic).toBe('valid');
     expect(report.coverage).toHaveLength(8);
+    const offlineGraphs: Array<Array<[string, unknown]>> = [];
+    const inspected = await validateAuthoringWithPlugins(tree, {}, (io) => [
+      createFilesystemValuesPlugin(io),
+      createFilesystemSecretsPlugin(io),
+      createBasicSchemaPlugin(),
+      {
+        id: 'test-graph-parity',
+        kind: 'validator',
+        async validate(graph: ResolvedGraph) {
+          if (graph.workspace.workspaceId === 'api' && graph.profile === 'prod') {
+            offlineGraphs.push(
+              [...graph.entries]
+                .filter(([key]) => !key.startsWith('meta.'))
+                .map(([key, entry]) => [key, entry.value]),
+            );
+          }
+          return { pluginId: 'test-graph-parity', valid: true, issues: [] };
+        },
+      },
+    ]);
+    expect(inspected.semantic).toBe('valid');
+    expect(offlineGraphs).toHaveLength(2);
     const root = await mkdtemp(path.join(os.tmpdir(), 'cnos-authoring-regression-'));
     trees.push(root);
     for (const file of tree) {
@@ -345,6 +368,10 @@ describe('offline authoring acceptance', () => {
       ],
     });
     expect(hydrate).toHaveBeenCalledOnce();
+    const ordinaryGraph = [...runtime.graph.entries]
+      .filter(([key]) => !key.startsWith('meta.'))
+      .map(([key, entry]) => [key, entry.value]);
+    for (const offlineGraph of offlineGraphs) expect(offlineGraph).toEqual(ordinaryGraph);
     expect(runtime.value('port')).toBe(443);
     expect(runtime.value('origin')).toBe('https://example.invalid:443');
     expect(runtime.value('empty')).toBe('');
