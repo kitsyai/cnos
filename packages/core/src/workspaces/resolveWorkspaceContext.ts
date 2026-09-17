@@ -1,5 +1,6 @@
 import { access } from 'node:fs/promises';
 import path from 'node:path';
+import type { AuthoringIO } from '../types/authoring.js';
 
 import { CnosManifestError } from '../errors.js';
 import type { NormalizedManifest } from '../types/manifest.js';
@@ -8,6 +9,7 @@ import { expandHomePath } from '../utils/path.js';
 import { expandWorkspaceChain } from './expandWorkspaceChain.js';
 
 export interface ResolveWorkspaceContextOptions {
+  io?: AuthoringIO;
   manifestRoot: string;
   workspaceFile?: WorkspaceFile;
   anchoredWorkspace?: string;
@@ -29,10 +31,11 @@ async function resolveLocalWorkspaceRoot(
   manifestRoot: string,
   workspaceId: string,
   manifest: NormalizedManifest,
+  io?: AuthoringIO,
 ): Promise<string> {
   const workspaceRoot = path.join(manifestRoot, 'workspaces', workspaceId);
 
-  if (await exists(workspaceRoot)) {
+  if (await (io ? io.exists(workspaceRoot) : exists(workspaceRoot))) {
     return workspaceRoot;
   }
 
@@ -49,7 +52,7 @@ async function resolveLocalWorkspaceRoot(
     path.join(manifestRoot, segment),
   );
 
-  if ((await Promise.all(legacyMarkers.map((marker) => exists(marker)))).some(Boolean)) {
+  if ((await Promise.all(legacyMarkers.map((marker) => io ? io.exists(marker) : exists(marker)))).some(Boolean)) {
     return manifestRoot;
   }
 
@@ -175,7 +178,7 @@ export async function resolveWorkspaceContext(
     workspaceRoots.push({
       scope: 'local',
       workspaceId: chainWorkspaceId,
-      path: await resolveLocalWorkspaceRoot(options.manifestRoot, chainWorkspaceId, manifest),
+      path: await resolveLocalWorkspaceRoot(options.manifestRoot, chainWorkspaceId, manifest, options.io),
     });
   }
 

@@ -81,6 +81,11 @@
       "types": "./dist/varReceiver.d.ts",
       "import": "./dist/varReceiver.js",
       "require": "./dist/varReceiver.cjs"
+    },
+    "./authoring": {
+      "types": "./dist/authoring/index.d.ts",
+      "import": "./dist/authoring/index.js",
+      "require": "./dist/authoring/index.cjs"
     }
   },
   "files": [
