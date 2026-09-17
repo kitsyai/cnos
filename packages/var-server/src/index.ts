@@ -3,6 +3,7 @@ export * from './errors.js';
 export { canonicalJson, revisionHash } from './hash.js';
 export { memoryStore } from './memoryStore.js';
 export { fileStore } from './fileStore.js';
+export { stageVarCommand, type StageVarOptions, type StagedVarCommand, type StagedVarOutcome } from './stagedStore.js';
 export {
   createVarEngine,
   VarEngine,
