@@ -33,3 +33,5 @@ export {
   type VarServerHandler,
 } from './httpServer.js';
 export { serveVarServer, type ServeVarServerOptions, type RunningVarServer } from './serve.js';
+
+export { committedVarView, visitCommittedVarNotifications, type VarCommitNotification } from './delivery.js';
