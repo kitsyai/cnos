@@ -8,7 +8,12 @@ import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 
 const artifacts = resolve('.artifacts');
-const tarballs = readdirSync(artifacts).filter((name) => name.endsWith('.tgz')).map((name) => join(artifacts, name));
+// Only this release's tarballs: older ones left in .artifacts would be installed
+// alongside and make npm resolve two versions of the same package.
+const version = JSON.parse(readFileSync(resolve('packages/cnos/package.json'), 'utf8')).version;
+const tarballs = readdirSync(artifacts)
+  .filter((name) => name.endsWith(`-${version}.tgz`))
+  .map((name) => join(artifacts, name));
 if (tarballs.length === 0) {
   throw new Error('no tarballs in .artifacts — run `pnpm publish:check` first');
 }
