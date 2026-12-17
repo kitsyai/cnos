@@ -1,0 +1,57 @@
+// Installs the packed public Node packages into a clean directory and loads
+// each one the way a consumer does. Unit tests run against src/, so a bundle
+// that only breaks once built and installed (for example a CommonJS dependency
+// inlined into an ES module) is invisible to them. Run after `pnpm publish:check`.
+import { execFileSync } from 'node:child_process';
+import { mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join, resolve } from 'node:path';
+
+const artifacts = resolve('.artifacts');
+const tarballs = readdirSync(artifacts).filter((name) => name.endsWith('.tgz')).map((name) => join(artifacts, name));
+if (tarballs.length === 0) {
+  throw new Error('no tarballs in .artifacts — run `pnpm publish:check` first');
+}
+
+const dir = mkdtempSync(join(tmpdir(), 'cnos-smoke-'));
+const npm = process.platform === 'win32' ? 'npm.cmd' : 'npm';
+const run = (file, args) => execFileSync(file, args, { cwd: dir, stdio: ['ignore', 'pipe', 'inherit'], shell: process.platform === 'win32' }).toString();
+
+try {
+  writeFileSync(join(dir, 'package.json'), JSON.stringify({ name: 'cnos-smoke', private: true, type: 'module' }));
+  run(npm, ['install', '--no-audit', '--no-fund', ...tarballs]);
+
+  const installed = Object.keys(JSON.parse(readFileSync(join(dir, 'package.json'), 'utf8')).dependencies);
+  const failures = [];
+  for (const name of installed) {
+    const pkg = JSON.parse(readFileSync(join(dir, 'node_modules', name, 'package.json'), 'utf8'));
+    const root = pkg.exports?.['.'];
+    if (!root) continue; // content-only packages (docs, ui assets) have no entry to load
+    if (pkg.bin) continue; // an executable's entry runs the program; it is exercised below
+    for (const [kind, source] of [['import', `await import(${JSON.stringify(name)})`], ['require', `(await import('node:module')).createRequire(import.meta.url)(${JSON.stringify(name)})`]]) {
+      if (typeof root === 'object' && !root[kind]) continue;
+      if (typeof root === 'string' && kind === 'require') continue;
+      const probe = join(dir, `probe-${kind}.mjs`);
+      writeFileSync(probe, `${source};\n`);
+      try {
+        run(process.execPath, [probe]);
+      } catch {
+        failures.push(`${name} (${kind})`);
+      }
+    }
+  }
+
+  let version = '';
+  try {
+    version = run(process.execPath, [join(dir, 'node_modules', '@kitsy', 'cnos-cli', 'dist', 'index.js'), '--version']).trim();
+  } catch {
+    // reported below
+  }
+  if (!version) failures.push('cnos --version did not run');
+  if (failures.length > 0) {
+    throw new Error(`packed packages failed to load:\n  ${failures.join('\n  ')}`);
+  }
+  console.log(`smoke ok: ${installed.length} packages installed, cnos ${version}`);
+} finally {
+  rmSync(dir, { recursive: true, force: true });
+}

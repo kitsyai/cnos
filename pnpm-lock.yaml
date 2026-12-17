@@ -149,6 +149,10 @@ importers:
         version: 5.9.3
 
   packages/var-http:
+    dependencies:
+      yaml:
+        specifier: ^2.8.3
+        version: 2.8.3
     devDependencies:
       '@kitsy/cnos-core':
         specifier: workspace:*
@@ -171,6 +175,9 @@ importers:
       '@kitsy/cnos-var-server':
         specifier: workspace:*
         version: link:../var-server
+      yaml:
+        specifier: ^2.8.3
+        version: 2.8.3
     devDependencies:
       '@kitsy/cnos-core':
         specifier: workspace:*
@@ -180,6 +187,10 @@ importers:
         version: link:../var-testkit
 
   packages/var-server:
+    dependencies:
+      yaml:
+        specifier: ^2.8.3
+        version: 2.8.3
     devDependencies:
       '@kitsy/cnos-core':
         specifier: workspace:*
