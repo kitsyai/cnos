@@ -1,5 +1,6 @@
 export interface CommandOptions {
   root?: string;
+  user?: boolean;
   workspace?: string;
   profile?: string;
   globalRoot?: string;
@@ -305,6 +306,11 @@ export function parseArgs(argv: string[]): ParsedCommand {
 
     if (token === '--help' || token === '-h') {
       options.help = true;
+      continue;
+    }
+
+    if (token === '--user') {
+      options.user = true;
       continue;
     }
 

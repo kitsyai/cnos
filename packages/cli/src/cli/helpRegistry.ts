@@ -50,6 +50,11 @@ const GLOBAL_OPTIONS: HelpOption[] = [
     description: 'Resolve the CNOS project from a specific filesystem root or remote root URI.',
   },
   {
+    flag: '--user',
+    description:
+      'Use the user-level CNOS project (~/.cnos/user, or $CNOS_HOME/user) from any directory. Create it once with cnos init --user. Set CNOS_ROOT to make a project the fallback wherever no .cnosrc.yml is found.',
+  },
+  {
     flag: '--workspace <id>',
     description: 'Select the active workspace for this invocation.',
   },

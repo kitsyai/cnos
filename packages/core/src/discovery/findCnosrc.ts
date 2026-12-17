@@ -85,7 +85,7 @@ export async function discoverCnosAnchor(
 
   if (!anchorPath) {
     throw new CnosDiscoveryError(
-      'No .cnosrc.yml found. Run cnos init or create .cnosrc.yml in your package root.',
+      'No .cnosrc.yml found. Run cnos init or create .cnosrc.yml in your package root, or pass --user to use your user-level project.',
     );
   }
 
