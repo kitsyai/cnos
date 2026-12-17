@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 
 import { parseArgs } from './cli/parseArgs.js';
+import { resolveCliRoot } from './cli/resolveCliRoot.js';
 import { runBuild } from './commands/build.js';
 import { runCache } from './commands/cache.js';
 import { runDefine } from './commands/define.js';
@@ -126,10 +127,16 @@ export async function main(argv: string[]): Promise<void> {
     return;
   }
 
+  const root = await resolveCliRoot({
+    command,
+    ...(options.root ? { root: options.root } : {}),
+    ...(options.user ? { user: true } : {}),
+  });
+
   const runtimeOptions = {
-    ...(options.root
+    ...(root
       ? {
-          root: options.root,
+          root,
         }
       : {}),
     ...(options.workspace

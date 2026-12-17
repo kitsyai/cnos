@@ -1,3 +1,4 @@
+import { mkdir } from 'node:fs/promises';
 import path from 'node:path';
 
 import { consumeOption } from '../cli/commandOptions.js';
@@ -18,6 +19,7 @@ function parseWorkspaceList(value: string | undefined): string[] {
 
 export async function runInit(options: RuntimeServiceOptions = {}): Promise<string> {
   const root = path.resolve(options.root ?? process.cwd());
+  await mkdir(root, { recursive: true });
   const cliArgs = [...(options.cliArgs ?? [])];
   const modeOption = consumeOption(cliArgs, '--mode');
   const workspacesOption = consumeOption(cliArgs, '--workspaces');
