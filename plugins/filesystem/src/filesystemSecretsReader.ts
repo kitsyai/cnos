@@ -1,6 +1,6 @@
 import { readFile } from 'node:fs/promises';
 
-import type { ConfigEntry, LoaderPlugin } from '@kitsy/cnos-core';
+import type { AuthoringIO, ConfigEntry, LoaderPlugin } from '@kitsy/cnos-core';
 
 import {
   collectFilesystemLayerFiles,
@@ -12,7 +12,7 @@ export function filesystemSecretsReader(filePath: string, document: string, work
   return yamlObjectToEntries(document, filePath, 'secret', 'filesystem-secrets', workspaceId);
 }
 
-export function createFilesystemSecretsPlugin(): LoaderPlugin {
+export function createFilesystemSecretsPlugin(io?: AuthoringIO): LoaderPlugin {
   return {
     id: 'filesystem-secrets',
     kind: 'loader',
@@ -23,11 +23,12 @@ export function createFilesystemSecretsPlugin(): LoaderPlugin {
         context.workspace.workspaceRoots,
         sourceRoot,
         context.profileActivation.secrets,
+        io,
       );
       const entries: ConfigEntry[] = [];
 
       for (const file of files) {
-        const document = await readFile(file.absolutePath, 'utf8');
+        const document = io ? await io.readText(file.absolutePath) : await readFile(file.absolutePath, 'utf8');
         const fileEntries = filesystemSecretsReader(file.relativePath, document, file.workspaceId);
 
         for (const entry of fileEntries) {

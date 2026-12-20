@@ -1,3 +1,5 @@
+export * from './orchestrator/validateAuthoring.js';
+export * from './types/authoring.js';
 export * from './errors.js';
 export * from './derive/builtins.js';
 export * from './derive/depGraph.js';

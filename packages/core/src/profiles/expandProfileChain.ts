@@ -1,5 +1,6 @@
 import { access, readFile } from 'node:fs/promises';
 import path from 'node:path';
+import type { AuthoringIO } from '../types/authoring.js';
 
 import { CnosManifestError } from '../errors.js';
 import type {
@@ -13,6 +14,7 @@ import { toPortablePath } from '../utils/path.js';
 import { parseYaml } from '../utils/yaml.js';
 
 export interface ExpandProfileChainOptions {
+  io?: AuthoringIO;
   manifestRoot?: string;
   workspace?: WorkspaceContext;
   usePrivate?: boolean;
@@ -85,11 +87,11 @@ async function loadProfileDefinition(
   for (const workspaceRoot of [...workspaceRoots].reverse()) {
     const profilePath = path.join(workspaceRoot.path, 'profiles', `${profileName}.yml`);
 
-    if (!(await fileExists(profilePath))) {
+    if (!(await (options.io ? options.io.exists(profilePath) : fileExists(profilePath)))) {
       continue;
     }
 
-    const document = await readFile(profilePath, 'utf8');
+    const document = options.io ? await options.io.readText(profilePath) : await readFile(profilePath, 'utf8');
     const parsed = parseYaml<unknown>(document);
 
     if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {

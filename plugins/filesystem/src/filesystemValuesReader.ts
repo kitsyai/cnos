@@ -1,6 +1,6 @@
 import { readFile } from 'node:fs/promises';
 
-import type { ConfigEntry, LoaderPlugin } from '@kitsy/cnos-core';
+import type { AuthoringIO, ConfigEntry, LoaderPlugin } from '@kitsy/cnos-core';
 
 import { collectFilesystemLayerFiles, resolveFileReferences, yamlObjectToEntries } from './helpers.js';
 
@@ -8,7 +8,7 @@ export function filesystemValuesReader(filePath: string, document: string, works
   return yamlObjectToEntries(document, filePath, 'value', 'filesystem-values', workspaceId);
 }
 
-export function createFilesystemValuesPlugin(): LoaderPlugin {
+export function createFilesystemValuesPlugin(io?: AuthoringIO): LoaderPlugin {
   return {
     id: 'filesystem-values',
     kind: 'loader',
@@ -19,6 +19,7 @@ export function createFilesystemValuesPlugin(): LoaderPlugin {
         context.workspace.workspaceRoots,
         sourceRoot,
         context.profileActivation.values,
+        io,
       );
       const customNamespaces = Object.entries(context.manifest.namespaces)
         .filter(
@@ -32,7 +33,7 @@ export function createFilesystemValuesPlugin(): LoaderPlugin {
       const entries: ConfigEntry[] = [];
 
       for (const file of files) {
-        const document = await readFile(file.absolutePath, 'utf8');
+        const document = io ? await io.readText(file.absolutePath) : await readFile(file.absolutePath, 'utf8');
         entries.push(...filesystemValuesReader(file.relativePath, document, file.workspaceId));
       }
 
@@ -48,15 +49,16 @@ export function createFilesystemValuesPlugin(): LoaderPlugin {
           context.workspace.workspaceRoots,
           sourceRoot,
           layers,
+          io,
         );
 
         for (const file of namespaceFiles) {
-          const document = await readFile(file.absolutePath, 'utf8');
+          const document = io ? await io.readText(file.absolutePath) : await readFile(file.absolutePath, 'utf8');
           entries.push(...yamlObjectToEntries(document, file.relativePath, namespace, 'filesystem-values', file.workspaceId));
         }
       }
 
-      return resolveFileReferences(entries, context.manifestRoot);
+      return resolveFileReferences(entries, context.manifestRoot, io);
     },
   };
 }

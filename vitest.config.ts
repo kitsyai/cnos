@@ -9,6 +9,7 @@ const fromRepoRoot = (...segments: string[]): string => path.resolve(repoRoot, .
 export default defineConfig({
   resolve: {
     alias: [
+      { find: '@kitsy/cnos/authoring', replacement: fromRepoRoot('packages/cnos/src/authoring/index.ts') },
       { find: '@kitsy/cnos/configure', replacement: fromRepoRoot('packages/cnos/src/configure/index.ts') },
       { find: '@kitsy/cnos/create', replacement: fromRepoRoot('packages/cnos/src/configure/index.ts') },
       { find: '@kitsy/cnos/build', replacement: fromRepoRoot('packages/cnos/src/build/index.ts') },

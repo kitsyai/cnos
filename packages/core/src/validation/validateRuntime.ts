@@ -5,7 +5,7 @@ import { validatePublicSafety } from './publicSafety.js';
 import { validateVarManifest } from './validateVars.js';
 import { validateWorkspaceSafety } from './workspaceSafety.js';
 
-export async function validateRuntime(runtime: CnosRuntime): Promise<ValidationSummary> {
+export async function validateRuntime(runtime: Pick<CnosRuntime, 'plugins' | 'manifest' | 'graph'>): Promise<ValidationSummary> {
   const validatorPlugins = runtime.plugins.filter(
     (plugin): plugin is ValidatorPlugin => plugin.kind === 'validator',
   );

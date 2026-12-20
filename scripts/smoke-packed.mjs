@@ -46,6 +46,25 @@ try {
     }
   }
 
+  // Exercise public subpaths and named exports through the installed package
+  // maps. Source aliases and root-only imports cannot catch a missing export.
+  const contracts = join(dir, 'contracts.mjs');
+  writeFileSync(contracts, `
+    import { createRequire } from 'node:module';
+    import assert from 'node:assert/strict';
+    const require = createRequire(import.meta.url);
+    for (const [name, keys] of Object.entries({
+      '@kitsy/cnos/authoring': ['validateAuthoring'],
+      '@kitsy/cnos-var-server': ['stageVarCommand', 'committedVarView'],
+      '@kitsy/cnos-var-rpc': ['materializeCommittedDelivery', 'varServiceDefinition'],
+    })) {
+      for (const api of [await import(name), require(name)]) {
+        for (const key of keys) assert.equal(typeof api[key], 'function', name + '.' + key);
+      }
+    }
+  `);
+  run(process.execPath, [contracts]);
+
   let version = '';
   try {
     version = run(process.execPath, [join(dir, 'node_modules', '@kitsy', 'cnos-cli', 'dist', 'index.js'), '--version']).trim();

@@ -22,3 +22,4 @@ export {
   type WireSubscribeRequest,
   type WireSnapshotBatch,
 } from './proto.js';
+export { materializeCommittedDelivery, type CommittedDeliveryRequest } from './committedDelivery.js';

@@ -26,11 +26,7 @@ export async function loadManifest(options: LoadManifestOptions = {}): Promise<L
     throw new CnosManifestError('Unable to read CNOS manifest', manifestPath);
   }
 
-  const rawManifest = parseYaml<ManifestFile>(source);
-
-  if (!rawManifest || typeof rawManifest !== 'object') {
-    throw new CnosManifestError('CNOS manifest must be a YAML object', manifestPath);
-  }
+  const { rawManifest, manifest } = parseManifestSource(source, manifestPath);
 
   return {
     manifestRoot,
@@ -40,7 +36,18 @@ export async function loadManifest(options: LoadManifestOptions = {}): Promise<L
     ...(resolved.workspace ? { anchoredWorkspace: resolved.workspace } : {}),
     rootResolution: resolved.rootResolution,
     manifestPath,
-    manifest: normalizeManifest(rawManifest),
+    manifest,
     rawManifest,
   };
+}
+
+/** Parse and normalize with the same rules as filesystem discovery. */
+export function parseManifestSource(source: string, manifestPath: string): Pick<LoadedManifest, 'rawManifest' | 'manifest'> {
+  const rawManifest = parseYaml<ManifestFile>(source);
+
+  if (!rawManifest || typeof rawManifest !== 'object') {
+    throw new CnosManifestError('CNOS manifest must be a YAML object', manifestPath);
+  }
+
+  return { rawManifest, manifest: normalizeManifest(rawManifest) };
 }
