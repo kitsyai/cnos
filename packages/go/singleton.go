@@ -45,6 +45,11 @@ func Ready(options ...Options) error {
 	runtime := defaultRuntime
 	defaultRuntimeMu.Unlock()
 
+	if isHosted(loadOptions) {
+		// A failed hosted initialization must never fall back to ambient config.
+		SetDefaultRuntime(nil)
+		runtime = nil
+	}
 	if runtime != nil {
 		if len(loadOptions.SecretVaultProviders) > 0 {
 			runtime.RegisterSecretVaultProviders(loadOptions.SecretVaultProviders...)

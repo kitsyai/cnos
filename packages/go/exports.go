@@ -9,6 +9,8 @@ import (
 	"sort"
 	"strings"
 	"time"
+
+	"github.com/kitsyai/cnos/packages/go/hosted"
 )
 
 type ToEnvOptions struct {
@@ -139,6 +141,9 @@ func (runtime *Runtime) ToPublicEnv(options ...ToPublicEnvOptions) (map[string]s
 }
 
 func (runtime *Runtime) ToServerProjection() (ServerProjection, error) {
+	if runtime.hosted != nil {
+		return ServerProjection{}, hosted.Unsupported
+	}
 	if runtime.graphBootstrapped {
 		return ServerProjection{}, fmt.Errorf("cnos: runtime graph bootstrap payload does not support server projection export")
 	}
@@ -415,6 +420,9 @@ func bootstrappedManifestFromProjection(projection ServerProjection) authoringMa
 }
 
 func formatRuntimeMessage(runtime *Runtime, message string) (string, error) {
+	if runtime.hosted != nil {
+		return "", hosted.Unsupported
+	}
 	var err error
 	formatted := templatePattern.ReplaceAllStringFunc(message, func(token string) string {
 		if err != nil {
@@ -426,6 +434,10 @@ func formatRuntimeMessage(runtime *Runtime, message string) (string, error) {
 		}
 		key := strings.TrimSpace(match[1])
 		if key == "" {
+			return token
+		}
+		if entry := runtime.entries[key]; entry != nil && entry.secretRef != nil && runtime.isKaa(*entry.secretRef) {
+			err = hosted.Unsupported
 			return token
 		}
 		value, ok, readErr := runtime.Read(key)

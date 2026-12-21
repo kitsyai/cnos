@@ -2,7 +2,9 @@
 
 `packages/go` is the first-party Go runtime client for CNOS runtime graph bootstraps, server projections, native authoring-time `.cnos/` resolution, and Git-backed remote roots.
 
-It loads CNOS in this order:
+For live, pinned configuration and Kaa secrets, see [Hosted Go reads](HOSTED.md). Explicit hosted options take precedence over discovery and never fall back to a local root.
+
+For other sources it loads CNOS in this order:
 
 - `ProjectionData` passed to `LoadProjection`
 - `ProjectionPath` passed to `Load`

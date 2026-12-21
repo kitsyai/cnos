@@ -1,6 +1,7 @@
 package cnos
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -9,11 +10,14 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+
+	"github.com/kitsyai/cnos/packages/go/hosted"
 )
 
 type RuntimeProvider func(path string) any
 
 type Options struct {
+	Hosted               *HostedOptions // explicit pinned cnos://v1 selection and service bindings
 	ProjectionPath       string
 	ProjectionData       []byte
 	Root                 string
@@ -33,6 +37,7 @@ type Options struct {
 }
 
 type Runtime struct {
+	hosted            *hostedRuntime
 	projection        ServerProjection
 	manifest          authoringManifest
 	profileSource     string
@@ -50,9 +55,9 @@ type Runtime struct {
 	logicalKeyToVault map[string]string
 	vaults            map[string]vaultDefinition
 	secretFactories   map[string]SecretVaultProviderFactory
-	parsedArgs    map[string]string
-	fileOverrides map[string]any
-	vars          *varRuntime
+	parsedArgs        map[string]string
+	fileOverrides     map[string]any
+	vars              *varRuntime
 }
 
 type runtimeProvenance struct {
@@ -80,6 +85,9 @@ type runtimeEntry struct {
 // Load builds a runtime from the configured source and registers any provider factories
 // supplied through Options.
 func Load(options Options) (*Runtime, error) {
+	if isHosted(options) {
+		return LoadHosted(context.Background(), options)
+	}
 	runtime, err := loadRuntime(options)
 	if err != nil {
 		return nil, err
@@ -172,6 +180,12 @@ func (runtime *Runtime) Projection() ServerProjection {
 }
 
 func (runtime *Runtime) Read(key string) (any, bool, error) {
+	if runtime.hosted != nil {
+		return runtime.hosted.read(context.Background(), key)
+	}
+	if entry := runtime.entries[key]; entry != nil && entry.secretRef != nil && runtime.isKaa(*entry.secretRef) {
+		return runtime.readSecret(key, *entry.secretRef)
+	}
 	if strings.HasPrefix(key, "var.") && runtime.vars != nil {
 		return runtime.vars.read(key)
 	}
@@ -366,8 +380,8 @@ func newRuntime(source []byte, env environment, secretHome string, factories []S
 		logicalKeyToVault: map[string]string{},
 		vaults:            manifest.Vaults,
 		secretFactories:   secretVaultFactoryMap(factories),
-		parsedArgs:    parseCliArgs(os.Args[1:]),
-		fileOverrides: loadPatchFile(parseCliArgs(os.Args[1:])["--cnos-patch"], os.Getenv("CNOS_PATCH_FILE")),
+		parsedArgs:        parseCliArgs(os.Args[1:]),
+		fileOverrides:     loadPatchFile(parseCliArgs(os.Args[1:])["--cnos-patch"], os.Getenv("CNOS_PATCH_FILE")),
 	}
 
 	if err := runtime.populateEntries(); err != nil {
@@ -410,8 +424,8 @@ func newRuntimeFromGraph(source []byte, env environment, secretHome string, fact
 		logicalKeyToVault: map[string]string{},
 		vaults:            manifest.Vaults,
 		secretFactories:   secretVaultFactoryMap(factories),
-		parsedArgs:    parseCliArgs(os.Args[1:]),
-		fileOverrides: loadPatchFile(parseCliArgs(os.Args[1:])["--cnos-patch"], os.Getenv("CNOS_PATCH_FILE")),
+		parsedArgs:        parseCliArgs(os.Args[1:]),
+		fileOverrides:     loadPatchFile(parseCliArgs(os.Args[1:])["--cnos-patch"], os.Getenv("CNOS_PATCH_FILE")),
 	}
 
 	for _, resolved := range graph.Entries {
@@ -543,6 +557,10 @@ func (runtime *Runtime) prepareDerivedEntries() error {
 				continue
 			}
 
+			// Cached formulas and public aliases must never materialize a live Kaa read.
+			if dependency := runtime.entries[ref]; dependency != nil && dependency.secretRef != nil && runtime.isKaa(*dependency.secretRef) {
+				return hosted.Unsupported
+			}
 			if dependency := runtime.entries[ref]; dependency != nil && dependency.formula != nil {
 				if err := visit(ref); err != nil {
 					return err
@@ -689,8 +707,15 @@ func (runtime *Runtime) readInternal(key string, stack map[string]bool) (any, bo
 
 	switch {
 	case entry.aliasTo != "":
+		if target := runtime.entries[entry.aliasTo]; target != nil && target.secretRef != nil && runtime.isKaa(*target.secretRef) {
+			return nil, false, hosted.Unsupported
+		}
 		return runtime.readInternal(entry.aliasTo, stack)
 	case entry.secretRef != nil:
+		// Do not trust a projection's declared dependency list to be complete.
+		if len(stack) > 0 && runtime.isKaa(*entry.secretRef) {
+			return nil, false, hosted.Unsupported
+		}
 		return runtime.readSecret(entry.key, *entry.secretRef)
 	case entry.formula != nil:
 		if stack[key] {
@@ -718,6 +743,11 @@ func (runtime *Runtime) readSecret(key string, ref SecretReference) (any, bool, 
 	if err := runtime.validateSecretRefVaultProvider(key, ref); err != nil {
 		return nil, true, err
 	}
+	// Live Kaa reads cannot use the general hydration cache, environment
+	// overrides or fallback providers.
+	if runtime.isKaa(ref) {
+		return runtime.readKaa(ref)
+	}
 	if value, ok := runtime.encryptedSecrets[key]; ok {
 		return value, true, nil
 	}
@@ -728,6 +758,9 @@ func (runtime *Runtime) readSecret(key string, ref SecretReference) (any, bool, 
 	definitions := runtime.secretVaultDefinitions(ref)
 	var lastErr error
 	for _, definition := range definitions {
+		if definition.Provider == "kaa" {
+			return nil, false, hosted.Unsupported
+		}
 		value, found, err := runtime.readSecretWithDefinition(key, ref, definition)
 		if err != nil {
 			lastErr = err
@@ -1155,7 +1188,7 @@ func filterFormulaDeps(refs []string, runtimeNamespaces map[string]struct{}) []s
 func (runtime *Runtime) warmSecrets() error {
 	keys := make([]string, 0)
 	for key, entry := range runtime.entries {
-		if entry.secretRef != nil {
+		if entry.secretRef != nil && !runtime.isKaa(*entry.secretRef) {
 			keys = append(keys, key)
 		}
 	}

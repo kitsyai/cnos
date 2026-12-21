@@ -1,0 +1,104 @@
+package postgres_test
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"fmt"
+	"net/http/httptest"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strings"
+	"testing"
+
+	"github.com/kitsyai/cnosc/compose"
+	"github.com/kitsyai/cnosc/domain"
+	"github.com/kitsyai/cnosc/postgres"
+	"github.com/kitsyai/cnosc/validator"
+)
+
+func TestGoHostedFixture(t *testing.T) {
+	dsn, schema := postgres.CompositionFixture(t)
+	bundle := os.Getenv("CNOSC_TEST_AUTHORING_BUNDLE")
+	if bundle == "" {
+		t.Fatal("composition acceptance requires CNOSC_TEST_AUTHORING_BUNDLE (validator/testdata/build-bundle.mjs); no substitute validator")
+	}
+	bundle, _ = filepath.Abs(bundle)
+	node, err := exec.LookPath("node")
+	if err != nil {
+		t.Fatal("Node required")
+	}
+	node, _ = filepath.Abs(node)
+	versionOut, err := exec.Command(node, "--version").Output()
+	if err != nil {
+		t.Fatal(err)
+	}
+	nodeVersion := strings.TrimSpace(string(versionOut))
+	artifact, err := validator.Measure(bundle, 64<<20)
+	if err != nil {
+		t.Fatal(err)
+	}
+	policy, _ := filepath.Abs("../validator/policy-standard-root-v1.json")
+	policyDigest, err := validator.Measure(policy, 64<<10)
+	if err != nil {
+		t.Fatal(err)
+	}
+	dir := t.TempDir()
+	membershipPath := filepath.Join(dir, "membership.json")
+	if err := os.WriteFile(membershipPath, membership(false), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	env := bindings{
+		compose.DatabaseURL: dsn, compose.DatabaseSchema: schema, compose.Mode: compose.ModeDedicated, compose.Membership: membershipPath,
+		compose.Node: node, compose.NodeVersion: nodeVersion, compose.Bundle: bundle, compose.ArtifactDigest: artifact,
+		compose.Version: "1.18.0", compose.Policy: policy, compose.PolicyDigest: policyDigest,
+	}
+	d := bootstrap(t, "tenant-a", "workspace-a")
+	env["CNOSC_WORKLOAD_DIR"] = d.dir
+	env["CNOSC_PROJECTION_BUNDLE"] = os.Getenv("CNOSC_TEST_PROJECTION_BUNDLE")
+	env["CNOSC_PROJECTION_DIGEST"], err = validator.Measure(env["CNOSC_PROJECTION_BUNDLE"], 64<<20)
+	if err != nil {
+		t.Fatal(err)
+	}
+	rt, err := compose.Build(context.Background(), env.lookup, env.names(), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer rt.Close()
+	server := httptest.NewTLSServer(rt.API.Handler())
+	defer server.Close()
+	author := client{t, server}
+	raw, err := os.ReadFile("../conformance/tree.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var full domain.Tree
+	if json.Unmarshal(raw, &full) != nil {
+		t.Fatal("tree")
+	}
+	tree := domain.Tree{Version: 1}
+	for _, f := range full.Files {
+		if f.Path == "notes.txt" || f.Path == "empty.txt" {
+			continue
+		}
+		f.Data = bytes.ReplaceAll(f.Data, []byte("kaa://opaque-fixture/container/version-001"), []byte(os.Getenv("FIXTURE_REFERENCE")))
+		tree.Files = append(tree.Files, f)
+	}
+	submit := func(op string, tree *domain.Tree) domain.Receipt {
+		body := command(t, domain.Command{Operation: op, Repository: "example", IdempotencyKey: op, Tree: tree})
+		status, raw := author.call("POST", "/v1/commands", body, tokenA, "tenant-a", "workspace-a")
+		var result domain.Receipt
+		if status != 200 || json.Unmarshal(raw, &result) != nil {
+			t.Fatal("authoring", op, status)
+		}
+		return result
+	}
+	submit("create_repository", nil)
+	rev := submit("import", &tree).Revision
+	grant := func(key string) string {
+		return fmt.Sprintf(`{"action":"cnosc.config.read","level":"key","repository":"example","revision":%q,"authoring_workspace":"api","profile":"prod","key":%q}`, rev, key)
+	}
+	token := d.issue(rt.API.Handler(), grant("value.server.port")+","+grant("secret.app.token"))
+	serveFixture(d, server, token, "cnos://v1/tenant-a/workspace-a/example@"+rev)
+}

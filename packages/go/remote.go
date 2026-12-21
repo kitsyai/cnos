@@ -48,7 +48,7 @@ func resolveRootURI(rootURI, cnosrcDir string, options Options, env environment)
 	case strings.HasPrefix(rootURI, "git+"):
 		return resolveGitRoot(rootURI, options, env)
 	case strings.HasPrefix(rootURI, "cnos://"):
-		return resolvedAuthoringRoot{}, fmt.Errorf("cnos: the cnos:// remote root protocol is reserved but not implemented yet. Use git+https:// or git+ssh:// for now")
+		return resolvedAuthoringRoot{}, fmt.Errorf("cnos: hosted selections require explicit Root and Hosted options")
 	default:
 		rootPath, err := resolvePathFromWorkingDir(cnosrcDir, rootURI)
 		if err != nil {
