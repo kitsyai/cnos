@@ -1,0 +1,23 @@
+// Only the disposable PostgreSQL fixture runs in this process.
+package postgres_test
+
+import (
+	"encoding/json"
+	"io"
+	"os"
+	"syscall"
+	"testing"
+
+	"github.com/kitsyai/cnosc/postgres"
+)
+
+func TestLocalDatabase(t *testing.T) {
+	syscall.CloseOnExec(3)
+	dsn, schema := postgres.CompositionFixture(t)
+	pipe := os.NewFile(3, "local")
+	if json.NewEncoder(pipe).Encode([]string{dsn, schema}) != nil {
+		t.Fatal("database binding pipe")
+	}
+	pipe.Close()
+	io.Copy(io.Discard, os.Stdin)
+}

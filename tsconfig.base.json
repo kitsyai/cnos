@@ -21,6 +21,7 @@
       "@kitsy/cnos": [
         "packages/cnos/src/index.ts"
       ],
+      "@kitsy/cnos/hosted": ["packages/cnos/src/hosted/index.ts"],
       "@kitsy/cnos/configure": [
         "packages/cnos/src/configure/index.ts"
       ],

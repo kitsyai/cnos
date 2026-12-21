@@ -3,6 +3,7 @@
   "private": true,
   "packageManager": "pnpm@10.13.1",
   "scripts": {
+    "hosted:local": "bash scripts/hosted-local/run.sh",
     "build": "pnpm -r build",
     "clean": "pnpm -r clean && rimraf node_modules .artifacts",
     "dev": "pnpm -r --parallel dev",
