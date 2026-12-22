@@ -98,6 +98,9 @@ func ParseProjection(data []byte) (ServerProjection, error) {
 		projection.Vaults = map[string]vaultDefinition{}
 	}
 	for key, ref := range projection.SecretRefs {
+		if err := validateKaaDescriptor(ref, projection.Vaults); err != nil {
+			return ServerProjection{}, err
+		}
 		if ref.Vault == "" {
 			ref.Vault = "default"
 		}
