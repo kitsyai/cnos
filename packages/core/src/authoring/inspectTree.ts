@@ -160,7 +160,23 @@ export async function inspectTree(
         if (typeof parent !== 'string') throw new AuthoringInputError('input');
         profiles.add(parent.trim());
       }
-      if (object(document.activate) && 'envFiles' in document.activate) unsupported(index);
+      if (object(document.activate)) {
+        if ('envFiles' in document.activate) unsupported(index);
+        // Only approve secret layers covered by the literal secrets/ scan above.
+        // The runtime also accepts arbitrary paths, including parent traversal.
+        const layers = document.activate.secrets;
+        if (
+          layers !== undefined &&
+          (!Array.isArray(layers) ||
+            layers.some(
+              (entry) =>
+                typeof entry !== 'string' ||
+                !/^(?:(?:\.\/)?secrets\/)?[A-Za-z0-9_-]+$/.test(entry.trim()),
+            ))
+        ) {
+          unsupported(index);
+        }
+      }
     }
   }
   if ([...workspaces, ...profiles].some((name) => !namePattern.test(name)))

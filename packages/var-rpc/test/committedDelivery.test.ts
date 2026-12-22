@@ -67,6 +67,10 @@ describe('B3 canonical committed delivery', () => {
     const created = await stageVarCommand([], { operation: 'createRevision', input: { scope: 'policy.child', document: { a: 1 } } }, { clock });
     const active = await stageVarCommand(created.events, { operation: 'activate', input: { scope: 'policy.child', revision: (created.result as { revision: string }).revision, expectedGeneration: 0 } }, { clock });
     const events = [...created.events, ...active.events];
+    const scopes = ['other'];
+    const live = materializeCommittedDelivery({ mode: 'live', events, scopes, from: 0 });
+    scopes[0] = 'policy';
+    expect(await live).toEqual([]);
     const view = committedVarView(events);
     expect(view).not.toHaveProperty('append');
     view.head('policy.child')!.values['policy.child'] = false;

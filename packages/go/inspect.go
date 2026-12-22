@@ -127,6 +127,9 @@ func (runtime *Runtime) Inspect(key string) (InspectResult, error) {
 func (runtime *Runtime) inspectDerived(key string, entry *runtimeEntry) (*InspectDerived, error) {
 	dependencies := make([]InspectDependency, 0, len(entry.formula.refs))
 	for _, ref := range entry.formula.refs {
+		if dep := runtime.entries[ref]; dep != nil && dep.secretRef != nil && runtime.isKaa(*dep.secretRef) {
+			return nil, hosted.Unsupported
+		}
 		value, ok, err := runtime.Read(ref)
 		if err != nil {
 			return nil, err

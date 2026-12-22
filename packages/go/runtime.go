@@ -429,7 +429,7 @@ func newRuntimeFromGraph(source []byte, env environment, secretHome string, fact
 	}
 
 	for _, resolved := range graph.Entries {
-		entry, err := runtimeEntryFromGraph(resolved)
+		entry, err := runtimeEntryFromGraph(resolved, runtime.vaults)
 		if err != nil {
 			return nil, err
 		}
@@ -546,6 +546,10 @@ func (runtime *Runtime) prepareDerivedEntries() error {
 		runtimeDependent := entry.formula.runtimeDependent
 
 		for _, ref := range entry.formula.refs {
+			// Cached formulas and public aliases must never materialize a live Kaa read.
+			if dependency := runtime.entries[ref]; dependency != nil && dependency.secretRef != nil && runtime.isKaa(*dependency.secretRef) {
+				return hosted.Unsupported
+			}
 			namespace := namespaceForKey(ref)
 			if namespace == "" {
 				continue
@@ -557,10 +561,6 @@ func (runtime *Runtime) prepareDerivedEntries() error {
 				continue
 			}
 
-			// Cached formulas and public aliases must never materialize a live Kaa read.
-			if dependency := runtime.entries[ref]; dependency != nil && dependency.secretRef != nil && runtime.isKaa(*dependency.secretRef) {
-				return hosted.Unsupported
-			}
 			if dependency := runtime.entries[ref]; dependency != nil && dependency.formula != nil {
 				if err := visit(ref); err != nil {
 					return err
@@ -634,6 +634,9 @@ func (runtime *Runtime) populateEntries() error {
 
 	for key, ref := range runtime.projection.SecretRefs {
 		logicalKey := toLogicalKey("secret", key)
+		if err := validateKaaDescriptor(ref, runtime.vaults); err != nil {
+			return err
+		}
 		refCopy := ref
 		if refCopy.Vault == "" {
 			refCopy.Vault = "default"

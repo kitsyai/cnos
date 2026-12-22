@@ -112,11 +112,55 @@ func TestKaaCannotFeedPublicFormula(t *testing.T) {
 	p.SecretRefs = map[string]SecretReference{"x": {Provider: "kaa", Vault: "fixture", Ref: "kaa://v1/acme/platform/db/" + strings.Repeat("a", 32)}}
 	p.Derived = map[string]DerivedFormula{"value.hidden": {Expr: "${secret.x}", Deps: []string{"secret.x"}}}
 	p.PublicKeys = []string{"value.hidden"}
-	data, err := json.Marshal(p)
-	if err != nil {
-		t.Fatal(err)
+	for _, namespaces := range [][]string{nil, {"secret"}} {
+		p.RuntimeNamespaces = namespaces
+		data, err := json.Marshal(p)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := LoadProjection(data, Options{Environment: map[string]string{}, SecretHome: t.TempDir()}); err != hosted.Unsupported {
+			t.Fatal("public secret formula accepted")
+		}
 	}
-	if _, err := LoadProjection(data, Options{Environment: map[string]string{}, SecretHome: t.TempDir()}); err != hosted.Unsupported {
-		t.Fatal("public secret formula accepted")
+}
+
+func TestLocalKaaDescriptorRequiresExactFields(t *testing.T) {
+	raw := "kaa://v1/acme/platform/db/" + strings.Repeat("a", 32)
+	vaults := map[string]vaultDefinition{"fixture": {Provider: "kaa"}, "default": {Provider: "kaa"}}
+	for _, d := range []SecretReference{
+		{Provider: "kaa", Vault: "fixture", Ref: raw + "\n"},
+		{Provider: "kaa", Vault: "fixture ", Ref: raw},
+		{Provider: " kaa", Vault: "fixture", Ref: raw},
+		{Provider: "kaa", Ref: raw},
+		{Vault: "fixture", Ref: raw},
+		{Ref: raw},
+	} {
+		doc := map[string]any{"provider": d.Provider, "ref": d.Ref, "vault": d.Vault}
+		if d.Provider == "" {
+			delete(doc, "provider")
+		}
+		if d.Vault == "" {
+			delete(doc, "vault")
+		}
+		if _, err := runtimeEntryFromGraph(GraphResolvedEntry{Namespace: "secret", Value: doc}, vaults); err != hosted.InvalidRequest {
+			t.Fatal("graph accepted malformed descriptor")
+		}
+		if _, err := toRuntimeEntry("secret.x", &resolvedConfigEntry{Namespace: "secret", Value: doc}, vaults); err != hosted.InvalidRequest {
+			t.Fatal("authoring accepted malformed descriptor")
+		}
+		p := remoteProviderProjection(nil)
+		p.Vaults = vaults
+		p.SecretRefs = map[string]SecretReference{"x": d}
+		data, err := json.Marshal(p)
+		if err != nil {
+			t.Fatal(err)
+		}
+		factory := SecretVaultProviderFactory{Provider: "kaa", Create: func(string, VaultDefinition) (SecretVaultProvider, error) {
+			t.Fatal("unexpected provider call")
+			return nil, nil
+		}}
+		if _, err := LoadProjection(data, Options{SecretHome: t.TempDir(), SecretVaultProviders: []SecretVaultProviderFactory{factory}}); err != hosted.InvalidRequest {
+			t.Fatal("projection accepted malformed descriptor", err)
+		}
 	}
 }

@@ -2,6 +2,7 @@ package cnos
 
 import (
 	"context"
+	"strings"
 
 	"github.com/kitsyai/cnos/packages/go/hosted"
 )
@@ -80,4 +81,20 @@ func (r *Runtime) readKaa(ref SecretReference) (any, bool, error) {
 	}
 	value, err := provider.Get(ref.Ref)
 	return value, err == nil, err
+}
+
+// Detect implicit Kaa selection before legacy providers trim or infer fields.
+func validateKaaDescriptor(ref SecretReference, vaults map[string]vaultDefinition) error {
+	alias := strings.TrimSpace(ref.Vault)
+	if alias == "" {
+		alias = "default"
+	}
+	if strings.TrimSpace(ref.Provider) != "kaa" && vaults[alias].Provider != "kaa" {
+		return nil
+	}
+	d := hosted.Descriptor{Provider: ref.Provider, Vault: ref.Vault, Ref: ref.Ref}
+	if ref.EnvVar != "" || !d.Valid() {
+		return hosted.InvalidRequest
+	}
+	return nil
 }

@@ -79,7 +79,7 @@ func ParseRuntimeGraph(data []byte) (RuntimeGraph, error) {
 	return graph, nil
 }
 
-func runtimeEntryFromGraph(resolved GraphResolvedEntry) (*runtimeEntry, error) {
+func runtimeEntryFromGraph(resolved GraphResolvedEntry, vaults map[string]vaultDefinition) (*runtimeEntry, error) {
 	entry := &runtimeEntry{
 		key:       resolved.Key,
 		namespace: resolved.Namespace,
@@ -106,7 +106,7 @@ func runtimeEntryFromGraph(resolved GraphResolvedEntry) (*runtimeEntry, error) {
 	}
 
 	if resolved.Namespace == "secret" && isSecretReferenceValue(resolved.Value) {
-		ref, err := toSecretReference(resolved.Value)
+		ref, err := toSecretReference(resolved.Value, vaults)
 		if err != nil {
 			return nil, err
 		}

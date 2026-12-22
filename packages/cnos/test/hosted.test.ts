@@ -269,6 +269,21 @@ describe('Node hosted selections', () => {
     });
     const config = createConfigClient(bind(origin, 'cnosc'));
     const vault = createKaaVault('db', bind(origin));
+    const controller = new AbortController();
+    const pending = await createHostedCnos({
+      root,
+      workspace: 'api',
+      profile: 'prod',
+      keys: ['secret.token'],
+      config,
+      vaults: { db: vault },
+      onAccess: () => {
+        controller.abort();
+        return new Promise<void>(() => {});
+      },
+    });
+    await expect(pending.secret('token', controller.signal)).rejects.toThrow('cancelled');
+    expect(accesses).toBe(0);
     const rt = await createHostedCnos({
       root,
       workspace: 'api',

@@ -324,7 +324,7 @@ func loadAuthoringRuntime(options Options, env environment, secretHome string) (
 	}
 
 	for key, entry := range resolved {
-		runtimeEntryValue, err := toRuntimeEntry(key, entry)
+		runtimeEntryValue, err := toRuntimeEntry(key, entry, runtime.vaults)
 		if err != nil {
 			return nil, err
 		}
@@ -1533,7 +1533,7 @@ func coerceSchemaValue(value any, rule configSpecRule) any {
 	return value
 }
 
-func toRuntimeEntry(key string, entry *resolvedConfigEntry) (*runtimeEntry, error) {
+func toRuntimeEntry(key string, entry *resolvedConfigEntry, vaults map[string]vaultDefinition) (*runtimeEntry, error) {
 	runtimeEntryValue := &runtimeEntry{
 		key:       key,
 		namespace: entry.Namespace,
@@ -1555,7 +1555,7 @@ func toRuntimeEntry(key string, entry *resolvedConfigEntry) (*runtimeEntry, erro
 	}
 
 	if entry.Namespace == "secret" && isSecretReferenceValue(entry.Value) {
-		ref, err := toSecretReference(entry.Value)
+		ref, err := toSecretReference(entry.Value, vaults)
 		if err != nil {
 			return nil, err
 		}
@@ -1836,7 +1836,7 @@ func stringConfigValue(config map[string]any, key, fallback string) string {
 	return text
 }
 
-func toSecretReference(value any) (SecretReference, error) {
+func toSecretReference(value any, vaults map[string]vaultDefinition) (SecretReference, error) {
 	document, ok := value.(map[string]any)
 	if !ok {
 		return SecretReference{}, fmt.Errorf("cnos: invalid secret reference")
@@ -1845,6 +1845,9 @@ func toSecretReference(value any) (SecretReference, error) {
 	provider, _ := document["provider"].(string)
 	ref, _ := document["ref"].(string)
 	vault, _ := document["vault"].(string)
+	if err := validateKaaDescriptor(SecretReference{Provider: provider, Vault: vault, Ref: ref}, vaults); err != nil {
+		return SecretReference{}, err
+	}
 	if strings.TrimSpace(ref) == "" {
 		return SecretReference{}, fmt.Errorf("cnos: invalid secret reference")
 	}

@@ -20,6 +20,7 @@ export async function materializeCommittedDelivery(request: CommittedDeliveryReq
       request.scopes.some((s) => !s || s.length > 256) || request.events.length > 10000) {
     throw new RangeError('Invalid committed delivery request.');
   }
+  const scopes = [...request.scopes];
   const frames: WireSnapshotBatch[] = [];
   let bytes = 0;
   const accept = (frame: WireSnapshotBatch): void => {
@@ -29,10 +30,10 @@ export async function materializeCommittedDelivery(request: CommittedDeliveryReq
     frames.push(frame);
   };
   if (request.mode === 'snapshot') {
-    for (const frame of initialMessages(committedVarView(request.events), request.scopes)) accept(frame);
+    for (const frame of initialMessages(committedVarView(request.events), scopes)) accept(frame);
   } else {
     await visitCommittedVarNotifications(request.events, request.from ?? -1, ({ scope, kind, head }) => {
-      if (request.scopes.some((s) => scopeMatches(s, scope))) {
+      if (scopes.some((s) => scopeMatches(s, scope))) {
         accept(kind === 'deactivated' || !head ? noHeadMessage(scope) : headMessage(head));
       }
     });

@@ -50,13 +50,13 @@ function origin(b: Binding) {
   }
 }
 
-function credential(b: Binding, signal: AbortSignal): Promise<string> {
+export function beforeDispatch<T>(run: () => T | Promise<T>, signal: AbortSignal): Promise<T> {
   return new Promise((resolve, reject) => {
     const abort = () => reject(new HostedError('cancelled'));
     if (signal.aborted) return abort();
     signal.addEventListener('abort', abort, { once: true });
     Promise.resolve()
-      .then(() => b.token(signal))
+      .then(run)
       .then(resolve, () => reject(new HostedError('unavailable')))
       .finally(() => signal.removeEventListener('abort', abort));
   });
@@ -77,7 +77,7 @@ export function endpoint(product: 'kaa' | 'cnosc', binding: Binding) {
   ): Promise<unknown> {
     const timeout = AbortSignal.timeout(30000);
     const signal = cancel ? AbortSignal.any([cancel, timeout]) : timeout;
-    const token = await credential(b, signal);
+    const token = await beforeDispatch(() => b.token(signal), signal);
     check(!signal.aborted, 'cancelled');
     check(
       typeof token === 'string' &&

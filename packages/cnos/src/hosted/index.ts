@@ -1,6 +1,6 @@
 import { randomBytes } from 'node:crypto';
 import { decode, snapshot } from './json.js';
-import { endpoint } from './transport.js';
+import { beforeDispatch, endpoint } from './transport.js';
 import {
   CONFIG,
   SECRET,
@@ -223,10 +223,11 @@ export async function createHostedCnos(options: HostedOptions, signal?: AbortSig
     const d = result.secret_refs[key]!;
     const provider = resolve(d);
     const access_id = newAccessID();
-    try {
-      await onAccess?.(access_id);
-    } catch {
-      throw new HostedError('unavailable');
+    if (onAccess) {
+      const timeout = AbortSignal.timeout(30000);
+      const signal = cancel ? AbortSignal.any([cancel, timeout]) : timeout;
+      await beforeDispatch(() => onAccess(access_id), signal);
+      check(!signal.aborted, 'cancelled');
     }
     return provider.readText(
       {

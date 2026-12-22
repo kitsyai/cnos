@@ -90,6 +90,11 @@ func descriptor(raw []byte) (Descriptor, bool) {
 		return Descriptor{}, false
 	}
 	ref := Descriptor{str(d["provider"]), str(d["vault"]), str(d["ref"])}
+	return ref, ref.Valid()
+}
+
+// Valid verifies the exact Kaa descriptor without trimming or choosing defaults.
+func (ref Descriptor) Valid() bool {
 	_, err := ParseReference(ref.Ref)
-	return ref, err == nil && ref.Provider == "kaa" && name.MatchString(ref.Vault)
+	return err == nil && ref.Provider == "kaa" && name.MatchString(ref.Vault)
 }
