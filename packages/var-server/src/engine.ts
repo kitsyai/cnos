@@ -1,3 +1,4 @@
+import { committedNotifications } from './delivery.js';
 import {
   isVarGroupScope,
   validateDocumentValue,
@@ -346,7 +347,7 @@ export class VarEngine {
       await this.beforeAppend(activatedEvent);
       await this.store.append(activatedEvent);
 
-      this.emitCommit(input.scope, 'activated');
+      this.emitCommittedEvent(activatedEvent);
       return { scope: input.scope, generation, revision: input.revision, effectiveAt };
     });
   }
@@ -417,10 +418,7 @@ export class VarEngine {
       // of this moment (the live wire no_head carries cascade=true). Each cleared descendant scope
       // ALSO fires its own commit event, so a client subscribed to a descendant scope directly is
       // notified even though it does not match the parent scope string.
-      this.emitCommit(input.scope, 'deactivated');
-      for (const descendant of cascade) {
-        this.emitCommit(descendant, 'deactivated');
-      }
+      this.emitCommittedEvent(deactivatedEvent);
 
       return { scope: input.scope, generation, active: false };
     });
@@ -451,18 +449,15 @@ export class VarEngine {
     };
   }
 
-  private emitCommit(scope: string, kind: 'activated' | 'deactivated'): void {
-    if (this.commitListeners.size === 0) {
-      return;
-    }
-
-    const head = this.store.head(scope);
-
-    for (const listener of this.commitListeners) {
-      try {
-        listener({ scope, kind, head });
-      } catch {
-        /* a listener error never affects the commit — the snapshot is already active */
+  private emitCommittedEvent(event: VarEvent): void {
+    if (this.commitListeners.size === 0) return;
+    for (const notification of committedNotifications(this.store, event)) {
+      for (const listener of this.commitListeners) {
+        try {
+          listener({ ...notification });
+        } catch {
+          /* A listener error never affects the committed snapshot. */
+        }
       }
     }
   }

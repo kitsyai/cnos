@@ -1,0 +1,39 @@
+{
+  "version": 1,
+  "cases": [
+    {
+      "name": "canonical-inherited-root",
+      "tree": {
+        "cnos.yml": "# CNOSC exact-byte round-trip fixture; no live credentials or providers.\nversion: 1\nproject:\n  name: cnosc-conformance\nprofiles:\n  default: local\nworkspaces:\n  default: api\n  items:\n    base: {}\n    api:\n      extends: [base]\npublic:\n  promote: [value.app.host]\nvaults:\n  fixture:\n    provider: kaa\n    auth:\n      method: iam\nschema:\n  value.server.port:\n    type: number\n    required: true\n",
+        "workspaces/api/values/local/app.yml": "app:\n  name: api\n",
+        "workspaces/api/values/prod/app.yml": "server:\n  port: \"9443\"\n",
+        "workspaces/base/profiles/local.yml": "name: local\nactivate:\n  values: [values/local]\n  secrets: [secrets/local]\n",
+        "workspaces/base/profiles/prod.yml": "name: prod\nextends: [local]\nactivate:\n  values: [values/prod]\n",
+        "workspaces/base/secrets/local/app.yml": "app:\n  token:\n    provider: kaa\n    vault: fixture\n    ref: kaa://opaque-fixture/container/version-001\n",
+        "workspaces/base/values/local/app.yml": "# Unicode, order and comments survive without reserialization.\napp:\n  label: \"Hello \u2014 \u0915\u093f\u091f\u094d\u0938\u0940\"\n  host: local.example.invalid\n  origin:\n    $derive: 'https://${value.app.host}:${value.server.port}'\n  features: [one, two]\nserver:\n  port: \"8080\"\n",
+        "workspaces/base/values/prod/app.yml": "app:\n  host: prod.example.invalid\n"
+      },
+      "semantic": "valid",
+      "hostedPolicy": "eligible",
+      "coverage": 8
+    },
+    {
+      "name": "same-root-with-unclassified-text",
+      "tree": {
+        "cnos.yml": "# CNOSC exact-byte round-trip fixture; no live credentials or providers.\nversion: 1\nproject:\n  name: cnosc-conformance\nprofiles:\n  default: local\nworkspaces:\n  default: api\n  items:\n    base: {}\n    api:\n      extends: [base]\npublic:\n  promote: [value.app.host]\nvaults:\n  fixture:\n    provider: kaa\n    auth:\n      method: iam\nschema:\n  value.server.port:\n    type: number\n    required: true\n",
+        "empty.txt": "",
+        "notes.txt": "Non-config bytes, CRLF and an empty sibling are preserved.\r\n",
+        "workspaces/api/values/local/app.yml": "app:\n  name: api\n",
+        "workspaces/api/values/prod/app.yml": "server:\n  port: \"9443\"\n",
+        "workspaces/base/profiles/local.yml": "name: local\nactivate:\n  values: [values/local]\n  secrets: [secrets/local]\n",
+        "workspaces/base/profiles/prod.yml": "name: prod\nextends: [local]\nactivate:\n  values: [values/prod]\n",
+        "workspaces/base/secrets/local/app.yml": "app:\n  token:\n    provider: kaa\n    vault: fixture\n    ref: kaa://opaque-fixture/container/version-001\n",
+        "workspaces/base/values/local/app.yml": "# Unicode, order and comments survive without reserialization.\napp:\n  label: \"Hello \u2014 \u0915\u093f\u091f\u094d\u0938\u0940\"\n  host: local.example.invalid\n  origin:\n    $derive: 'https://${value.app.host}:${value.server.port}'\n  features: [one, two]\nserver:\n  port: \"8080\"\n",
+        "workspaces/base/values/prod/app.yml": "app:\n  host: prod.example.invalid\n"
+      },
+      "semantic": "not-evaluated",
+      "hostedPolicy": "ineligible",
+      "coverage": 0
+    }
+  ]
+}

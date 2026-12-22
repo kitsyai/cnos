@@ -98,6 +98,9 @@
       ],
       "@kitsy/cnos-var-http": [
         "packages/var-http/src/index.ts"
+      ],
+      "@kitsy/cnos/authoring": [
+        "packages/cnos/src/authoring/index.ts"
       ]
     }
   }

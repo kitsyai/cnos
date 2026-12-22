@@ -11,6 +11,7 @@ import {
   resolveSecretPassphrase,
   resolveSecretStoreRoot,
   toPortablePath,
+  type AuthoringIO,
   type ConfigEntry,
   type NamespaceName,
   type SecretReference,
@@ -26,7 +27,8 @@ export interface FilesystemLoaderFile {
   workspaceId: string;
 }
 
-async function existsDirectory(targetPath: string): Promise<boolean> {
+async function existsDirectory(targetPath: string, io?: AuthoringIO): Promise<boolean> {
+  if (io) return io.exists(targetPath);
   try {
     const stat = await readdir(targetPath);
     void stat;
@@ -36,15 +38,17 @@ async function existsDirectory(targetPath: string): Promise<boolean> {
   }
 }
 
-async function collectYamlFiles(root: string): Promise<string[]> {
-  const entries = await readdir(root, { withFileTypes: true });
+async function collectYamlFiles(root: string, io?: AuthoringIO): Promise<string[]> {
+  const entries = io
+    ? (await io.list(root)).map((item) => ({ name: item.name, isDirectory: () => item.directory, isFile: () => !item.directory }))
+    : await readdir(root, { withFileTypes: true });
   const results: string[] = [];
 
   for (const entry of entries.sort((left, right) => left.name.localeCompare(right.name))) {
     const absolutePath = path.join(root, entry.name);
 
     if (entry.isDirectory()) {
-      results.push(...(await collectYamlFiles(absolutePath)));
+      results.push(...(await collectYamlFiles(absolutePath, io)));
       continue;
     }
 
@@ -61,6 +65,7 @@ export async function collectFilesystemLayerFiles(
   workspaceRoots: WorkspaceRoot[],
   sourceRoot: string,
   activeLayers: string[],
+  io?: AuthoringIO,
 ): Promise<FilesystemLoaderFile[]> {
   const files: FilesystemLoaderFile[] = [];
   const repoRoot = path.dirname(manifestRoot);
@@ -71,11 +76,11 @@ export async function collectFilesystemLayerFiles(
     for (const layer of activeLayers) {
       const layerRoot = path.join(resolvedRoot, layer);
 
-      if (!(await existsDirectory(layerRoot))) {
+      if (!(await existsDirectory(layerRoot, io))) {
         continue;
       }
 
-      for (const absolutePath of await collectYamlFiles(layerRoot)) {
+      for (const absolutePath of await collectYamlFiles(layerRoot, io)) {
         const relativePath = path.relative(repoRoot, absolutePath);
         files.push({
           absolutePath,
@@ -201,10 +206,10 @@ export function toSecretReferenceMetadata(value: unknown): Record<string, unknow
   };
 }
 
-async function resolveFileRef(fileRef: string, manifestRoot: string): Promise<unknown> {
+async function resolveFileRef(fileRef: string, manifestRoot: string, io?: AuthoringIO): Promise<unknown> {
   const base = path.dirname(manifestRoot);
   const resolved = path.resolve(base, fileRef);
-  const content = await readFile(resolved, 'utf8');
+  const content = io ? await io.readText(resolved) : await readFile(resolved, 'utf8');
   const ext = path.extname(fileRef).toLowerCase();
 
   if (ext === '.json') {
@@ -217,6 +222,7 @@ async function resolveFileRef(fileRef: string, manifestRoot: string): Promise<un
 export async function resolveFileReferences(
   entries: ConfigEntry[],
   manifestRoot: string,
+  io?: AuthoringIO,
 ): Promise<ConfigEntry[]> {
   return Promise.all(
     entries.map(async (entry) => {
@@ -224,7 +230,7 @@ export async function resolveFileReferences(
         return entry;
       }
 
-      const resolved = await resolveFileRef(entry.value.$file, manifestRoot);
+      const resolved = await resolveFileRef(entry.value.$file, manifestRoot, io);
       return { ...entry, value: resolved };
     }),
   );
