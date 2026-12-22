@@ -78,12 +78,25 @@ func TestGoHostedFixture(t *testing.T) {
 		t.Fatal("tree")
 	}
 	tree := domain.Tree{Version: 1}
+	replaced := false
 	for _, f := range full.Files {
 		if f.Path == "notes.txt" || f.Path == "empty.txt" {
 			continue
 		}
-		f.Data = bytes.ReplaceAll(f.Data, []byte("kaa://opaque-fixture/container/version-001"), []byte(os.Getenv("FIXTURE_REFERENCE")))
+		if f.Path == "workspaces/base/secrets/local/app.yml" {
+			// Accept both generations of the sibling conformance fixture.
+			for _, placeholder := range []string{"kaa://v1/tenant-a/workspace-a/fixture/0123456789abcdef0123456789abcdef", "kaa://opaque-fixture/container/version-001"} {
+				if bytes.Contains(f.Data, []byte(placeholder)) {
+					f.Data = bytes.Replace(f.Data, []byte(placeholder), []byte(os.Getenv("FIXTURE_REFERENCE")), 1)
+					replaced = true
+					break
+				}
+			}
+		}
 		tree.Files = append(tree.Files, f)
+	}
+	if !replaced {
+		t.Fatal("unrecognized Kaa fixture")
 	}
 	submit := func(op string, tree *domain.Tree) domain.Receipt {
 		body := command(t, domain.Command{Operation: op, Repository: "example", IdempotencyKey: op, Tree: tree})
