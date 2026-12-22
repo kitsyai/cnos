@@ -12,6 +12,14 @@
       "import": "./dist/index.js",
       "require": "./dist/index.cjs"
     },
+    "./hosted": {
+      "types": "./dist/hosted/index.d.ts",
+      "browser": null,
+      "node": {
+        "import": "./dist/hosted/index.js",
+        "require": "./dist/hosted/index.cjs"
+      }
+    },
     "./configure": {
       "types": "./dist/configure/index.d.ts",
       "import": "./dist/configure/index.js",

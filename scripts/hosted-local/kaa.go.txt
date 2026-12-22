@@ -1,0 +1,25 @@
+// Go overlay compiled with the Kaa PostgreSQL tests. Only the disposable
+// fixture owns database operations. The service runs in a separate process.
+package postgres_test
+
+import (
+	"encoding/json"
+	"fmt"
+	"io"
+	"os"
+	"syscall"
+	"testing"
+)
+
+func TestLocalDatabase(t *testing.T) {
+	syscall.CloseOnExec(3)
+	f := setup(t)
+	c := f.runtime.Config().ConnConfig
+	dsn := fmt.Sprintf("postgres://%s:%s@127.0.0.1:%d/%s?sslmode=disable&connect_timeout=5", c.User, c.Password, c.Port, c.Database)
+	pipe := os.NewFile(3, "local")
+	if json.NewEncoder(pipe).Encode([]string{dsn, testSchema}) != nil {
+		t.Fatal("database binding pipe")
+	}
+	pipe.Close()
+	io.Copy(io.Discard, os.Stdin)
+}

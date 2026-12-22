@@ -16,6 +16,7 @@ export default defineConfig({
   entry: [
     'src/index.ts',
     'src/authoring/index.ts',
+    'src/hosted/index.ts',
     'src/configure/index.ts',
     'src/internal.ts',
     'src/build/index.ts',
