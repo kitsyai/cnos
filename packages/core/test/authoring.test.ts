@@ -143,6 +143,23 @@ describe('offline authoring acceptance', () => {
     expect(ref.hostedPolicy).toBe('eligible');
   });
 
+  it('refuses custom activated secret paths outside the hosted scanner', async () => {
+    for (const layer of ['./protected/prod', 'secrets/../protected/prod', 'protected\\prod']) {
+      const report = await validateAuthoring(
+        plain({
+          'profiles/prod.yml': JSON.stringify({ activate: { secrets: [layer] } }),
+          'protected/prod/db.yml': 'token: SYNTHETIC-CANARY',
+        }),
+      );
+      expect(report.hostedPolicy).toBe('ineligible');
+      expect(JSON.stringify(report)).not.toContain('SYNTHETIC-CANARY');
+    }
+    const safe = await validateAuthoring(
+      plain({ 'profiles/prod.yml': 'activate: { secrets: [prod, ./secrets/shared] }' }),
+    );
+    expect(safe.hostedPolicy).toBe('eligible');
+  });
+
   it('does not claim universal secret detection for arbitrary value strings', async () => {
     const report = await validateAuthoring(
       plain({ 'values/app.yml': 'text: SYNTHETIC-SECRET-CANARY' }),
