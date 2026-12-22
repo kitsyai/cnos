@@ -1,0 +1,49 @@
+// Compiled as an extra _test.go inside each product using go -overlay.
+// The parent's private pipe carries ephemeral credentials. Never print them.
+package postgres_test
+
+import (
+	"bufio"
+	"encoding/json"
+	"net/http/httptest"
+	"os"
+)
+
+func serveFixture(d deployment, server *httptest.Server, token, selector string) {
+	h := server.Config.Handler
+	pipe := os.NewFile(3, "fixture")
+	defer pipe.Close()
+	send := func(value any) {
+		if json.NewEncoder(pipe).Encode(value) != nil {
+			d.t.Fatal("fixture pipe")
+		}
+	}
+	send(map[string]any{"Origin": server.URL, "Cert": server.Certificate().Raw, "Token": token, "Selector": selector})
+	input := bufio.NewScanner(os.Stdin)
+	for input.Scan() {
+		switch input.Text() {
+		case "rotate":
+			var next struct{ Token string }
+			if json.Unmarshal(d.call(h, "POST", workloadPath+"/credentials", d.admin, "{}", 3, 201), &next) != nil || next.Token == "" {
+				d.t.Fatal("rotation")
+			}
+			send(next.Token)
+		case "revoke":
+			var member struct {
+				Credentials []struct {
+					ID string `json:"credential_id"`
+				}
+			}
+			if json.Unmarshal(d.call(h, "GET", workloadPath, d.admin, "", 0, 200), &member) != nil || len(member.Credentials) != 2 {
+				d.t.Fatal("rotation metadata")
+			}
+			d.call(h, "POST", workloadPath+"/credentials/"+member.Credentials[0].ID+"/revoke", d.admin, "{}", 4, 200)
+			send("ok")
+		case "disable":
+			d.disable(h)
+			send("ok")
+		default:
+			d.t.Fatal("unknown fixture operation")
+		}
+	}
+}

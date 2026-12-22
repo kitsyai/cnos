@@ -4,6 +4,8 @@ import (
 	"fmt"
 	"sort"
 	"strings"
+
+	"github.com/kitsyai/cnos/packages/go/hosted"
 )
 
 type ConfigOrigin struct {
@@ -69,6 +71,9 @@ type inspectWorkspaceState struct {
 
 func (runtime *Runtime) Inspect(key string) (InspectResult, error) {
 	entry := runtime.entries[key]
+	if runtime.hosted != nil || entry != nil && entry.secretRef != nil && runtime.isKaa(*entry.secretRef) {
+		return InspectResult{}, hosted.Unsupported
+	}
 	if entry == nil {
 		return InspectResult{}, fmt.Errorf("%w: %s", ErrMissingKey, key)
 	}
@@ -122,6 +127,9 @@ func (runtime *Runtime) Inspect(key string) (InspectResult, error) {
 func (runtime *Runtime) inspectDerived(key string, entry *runtimeEntry) (*InspectDerived, error) {
 	dependencies := make([]InspectDependency, 0, len(entry.formula.refs))
 	for _, ref := range entry.formula.refs {
+		if dep := runtime.entries[ref]; dep != nil && dep.secretRef != nil && runtime.isKaa(*dep.secretRef) {
+			return nil, hosted.Unsupported
+		}
 		value, ok, err := runtime.Read(ref)
 		if err != nil {
 			return nil, err

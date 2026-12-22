@@ -1,0 +1,49 @@
+package postgres_test
+
+import (
+	"context"
+	"fmt"
+	"github.com/kitsyai/kaa/internal/compose"
+	"net/http/httptest"
+	"testing"
+)
+
+func TestGoHostedFixture(t *testing.T) {
+	f := setup(t)
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	c := f.runtime.Config().ConnConfig
+	dsn := fmt.Sprintf("postgres://%s:%s@127.0.0.1:%d/%s?sslmode=disable&connect_timeout=5", c.User, c.Password, c.Port, c.Database)
+	tenant, workspace := "tenant-a", "workspace-a"
+	files := writeCompositionFiles(t, tenant, workspace)
+	values := map[string]string{
+		compose.BindDatabaseURL: dsn, compose.BindDatabaseSchema: testSchema, compose.BindTenant: tenant,
+		compose.BindAdmissionAdapter: compose.AdmissionMembershipDocument, compose.BindAdmissionMembership: files.members,
+		compose.BindKMSAdapter: compose.KMSSoftwareCertification, compose.BindKMSKeyFile: files.kms, compose.BindCertificationMode: compose.CertificationModeSoftware,
+		compose.BindFingerprintAdapter: compose.FingerprintKeyringFile, compose.BindFingerprintKeyringFile: files.keyring,
+		compose.BindRewrapTargetKey: "synthetic-key-2", compose.BindRewrapPolicyID: "policy-1",
+		compose.BindQuotaContainers: "10", compose.BindQuotaVersions: "10", compose.BindMinRetentionSeconds: "0",
+	}
+	lookup := func(name string) (string, bool) { v, ok := values[name]; return v, ok }
+	d := bootstrap(t, tenant, workspace)
+	values[compose.BindWorkloadDir] = d.dir
+	rt, err := compose.Build(ctx, lookup, nil, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer rt.Close()
+	server := httptest.NewTLSServer(rt.API.Handler())
+	defer server.Close()
+	person := client{t: t, base: server.URL, tenant: tenant, ws: workspace, http: server.Client(), auth: "Bearer " + personCredential, keyBase: "fixture-"}
+	status, _, _ := person.do("POST", "/v1/containers", "create", `{"id":"app-config","name":"app-config","retention_seconds":0}`)
+	if status != 200 {
+		t.Fatal("container", status)
+	}
+	status, receipt, _ := person.do("POST", "/v1/containers/app-config/versions", "put", fmt.Sprintf(`{"expected_container_generation":1,"payload_base64":%q}`, bytesBase64([]byte(compositionCanary))))
+	if status != 200 {
+		t.Fatal("version", status)
+	}
+	version := receipt["version"].(string)
+	token := d.issue(rt.API.Handler(), fmt.Sprintf(`{"action":"secret.access","level":"version","container":"app-config","version":%q}`, version))
+	serveFixture(d, server, token, "kaa://v1/tenant-a/workspace-a/app-config/"+version)
+}
