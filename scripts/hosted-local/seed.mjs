@@ -142,12 +142,18 @@ export async function bootstrap(product, tmp, base, launch, reference) {
   } else {
     const tree = JSON.parse(readFileSync(join(base, 'cnosc/conformance/tree.json')));
     tree.files = tree.files.filter((f) => !f.path.endsWith('.txt'));
+    // Accept both generations of the sibling conformance fixture.
+    let replaced = false;
     for (const f of tree.files) {
-      const text = Buffer.from(f.data, 'base64')
-        .toString('utf8')
+      if (f.path !== 'workspaces/base/secrets/local/app.yml') continue;
+      const original = Buffer.from(f.data, 'base64').toString('utf8');
+      const text = original
+        .replace('kaa://v1/tenant-a/workspace-a/fixture/0123456789abcdef0123456789abcdef', reference)
         .replace('kaa://opaque-fixture/container/version-001', reference);
+      replaced = original !== text;
       f.data = Buffer.from(text).toString('base64');
     }
+    if (!replaced) throw Error('Unrecognized Kaa fixture');
     const command = (operation, tree) =>
       mutate('/v1/commands', {
         operation,
