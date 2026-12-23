@@ -4,7 +4,7 @@ Use `github.com/kitsyai/cnos/packages/go/hosted` directly for the two read contr
 
 ## Connect a Go application
 
-Give each client its own fixed HTTPS origin, tenant, collaboration workspace and workload token source. Origins have no trailing slash, path, query, credentials or fragment. Token functions return raw bearer tokens from a protected credential source. They run for each request and must respect context cancellation. Rotate by switching the token source before revoking the old credential. Never give the application a deployment token or root-export grant.
+Give each client its own fixed HTTPS origin, tenant, collaboration workspace and workload token source. Origins have no trailing slash, path, query, credentials or fragment. Token functions return raw bearer tokens from a protected credential source. They run for each request and must respect context cancellation. Rotate by switching the token source before revoking the old credential. Never give the application an administrator token or root-export grant.
 
 The Go SDK uses this **provisional selector syntax** for `Options.Root`.
 

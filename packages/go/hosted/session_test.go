@@ -20,7 +20,7 @@ func TestDeploymentKey(t *testing.T) {
 			key := name + "_r1_617070." + strings.Repeat("a", 64)
 			child := name + "_w1_617070." + strings.Repeat("b", 64)
 			var exchanges, reads atomic.Int32
-			var refuse atomic.Bool
+			var refuse, full atomic.Bool
 			srv := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 				w.Header().Set("Content-Type", "application/json")
 				if r.Method != "POST" || r.Header.Get("X-"+product+"-Workspace") != "platform" || r.Header.Get("X-"+product+"-Tenant-Account") != "acme" {
@@ -29,6 +29,10 @@ func TestDeploymentKey(t *testing.T) {
 				switch r.URL.Path {
 				case "/v1/workload/token":
 					exchanges.Add(1)
+					if full.Load() {
+						w.WriteHeader(429)
+						return
+					}
 					if !strings.HasPrefix(r.Header.Get("Authorization"), "Bearer "+name+"_r1_") || r.Header.Get("Idempotency-Key") != "" {
 						t.Error("exchange headers")
 					}
@@ -88,6 +92,10 @@ func TestDeploymentKey(t *testing.T) {
 			e.session.refresh = time.Time{}
 			if read() != Denied || reads.Load() != 8 || exchanges.Load() != 4 {
 				t.Fatal("fallback")
+			}
+			full.Store(true)
+			if read() != QuotaExceeded || reads.Load() != 8 {
+				t.Fatal("exchange capacity")
 			}
 		})
 	}

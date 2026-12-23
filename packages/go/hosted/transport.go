@@ -101,6 +101,9 @@ func (e endpoint) send(ctx context.Context, path, access string, body []byte, to
 		return nil, interrupted(ctx, secret && connected.Load())
 	}
 	defer res.Body.Close()
+	if path == "/v1/workload/token" && res.StatusCode == http.StatusTooManyRequests {
+		return nil, QuotaExceeded
+	}
 	if res.StatusCode == 401 || res.StatusCode == 403 {
 		return nil, Denied
 	}
