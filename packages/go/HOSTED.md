@@ -4,7 +4,7 @@ Use `github.com/kitsyai/cnos/packages/go/hosted` directly for the two read contr
 
 ## Connect a Go application
 
-Give each client its own fixed HTTPS origin, tenant, collaboration workspace and workload token source. Origins have no trailing slash, path, query, credentials or fragment. Token functions return raw bearer tokens from a protected credential source. They run for each request and must respect context cancellation. Rotate by switching the token source before revoking the old credential. Never give the application a deployment token or root-export grant.
+Give each client its own fixed HTTPS origin, tenant, collaboration workspace and workload token source. Origins have no trailing slash, path, query, credentials or fragment. Token functions return raw bearer tokens from a protected credential source. They run for each request and must respect context cancellation. Rotate by switching the token source before revoking the old credential. Never give the application an administrator token or root-export grant.
 
 The Go SDK uses this **provisional selector syntax** for `Options.Root`.
 
@@ -67,3 +67,21 @@ Calls use the shorter of the context deadline and 30 seconds. The clients use OS
 ## Reproduce the two-service test
 
 See [the Linux acceptance driver](../../scripts/hosted-go/README.md). It exercises both Go clients against the real dedicated handlers and disposable databases.
+
+## Unattended deployments
+
+With the renewable credential profile, keep the existing `Binding.Token`
+callback. Read the raw token from the trusted service-specific file on
+each call. A product-prefixed r1 deployment key triggers a single POST
+to `/v1/workload/token` on the same trusted origin. The client sends the
+deployment key only to this endpoint, with the usual tenant and workspace
+headers and an empty JSON object. It caches only the 15-minute child
+credential, scoped to this client instance, and refreshes on the first
+read after 14 minutes or a key change. Reuse the client across requests.
+A failed exchange aborts the read. A denial or an uncertain delivery is
+never retried. Ordinary w1 tokens keep their existing behavior.
+
+The workload operator must explicitly allow renewable issuance. Treat
+the deployment key as valid until revoked, protect it as a long-lived
+secret and rotate it independently of the child tokens. Grant checks,
+expiry and revocation still apply on the service at every read.

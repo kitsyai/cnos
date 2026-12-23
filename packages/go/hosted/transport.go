@@ -18,6 +18,7 @@ import (
 type endpoint struct {
 	binding Binding
 	product string
+	session *sessionCache
 }
 
 func bind(b Binding, product string) (endpoint, error) {
@@ -34,13 +35,13 @@ func bind(b Binding, product string) (endpoint, error) {
 	if b.Roots != nil {
 		b.Roots = b.Roots.Clone()
 	}
-	return endpoint{b, product}, nil
+	return endpoint{b, product, &sessionCache{gate: make(chan struct{}, 1)}}, nil
 }
 
 // A reused connection can cause net/http to retry a POST bearing an
 // Idempotency-Key. Use one fresh HTTP/1 transport per intentional operation.
 func (e endpoint) post(ctx context.Context, path, access string, body []byte) ([]byte, error) {
-	secret := access != ""
+
 	if ctx.Err() != nil {
 		return nil, Cancelled
 	}
@@ -54,9 +55,21 @@ func (e endpoint) post(ctx context.Context, path, access string, body []byte) ([
 	if err != nil {
 		return nil, Unavailable
 	}
+	if strings.HasPrefix(token, strings.ToLower(e.product)+"_r1_") {
+		token, err = e.sessionToken(ctx, token)
+		if err != nil {
+			return nil, err
+		}
+	}
 	if !strings.HasPrefix(token, strings.ToLower(e.product)+"_w1_") || strings.ContainsAny(token, " \t\r\n") {
 		return nil, Denied
 	}
+	return e.send(ctx, path, access, body, token)
+}
+
+func (e endpoint) send(ctx context.Context, path, access string, body []byte, token string) ([]byte, error) {
+	secret := access != ""
+	b := e.binding
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, b.Origin+path, bytes.NewReader(body))
 	if err != nil {
 		return nil, InvalidRequest
@@ -88,6 +101,9 @@ func (e endpoint) post(ctx context.Context, path, access string, body []byte) ([
 		return nil, interrupted(ctx, secret && connected.Load())
 	}
 	defer res.Body.Close()
+	if path == "/v1/workload/token" && res.StatusCode == http.StatusTooManyRequests {
+		return nil, QuotaExceeded
+	}
 	if res.StatusCode == 401 || res.StatusCode == 403 {
 		return nil, Denied
 	}
