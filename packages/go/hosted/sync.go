@@ -130,7 +130,6 @@ type Agent struct {
 	client  *ConfigClient
 	options AgentOptions
 	cycle   sync.Mutex
-	running sync.Mutex
 	mu      sync.RWMutex
 	current Snapshot
 }
@@ -182,6 +181,10 @@ func (a *Agent) Sync(ctx context.Context) (Snapshot, error) {
 		return Snapshot{}, Conflict
 	}
 	defer a.cycle.Unlock()
+	return a.syncOnce(ctx)
+}
+
+func (a *Agent) syncOnce(ctx context.Context) (Snapshot, error) {
 	start := time.Now()
 	ctx, cancel := context.WithDeadline(ctx, start.Add(30*time.Second))
 	defer cancel()
@@ -231,13 +234,13 @@ func (a *Agent) fetch(ctx context.Context, start time.Time) (Snapshot, error) {
 // Run polls immediately and ten seconds after each attempt. The optional
 // callback receives nil on success. Cancel the context to stop and clear.
 func (a *Agent) Run(ctx context.Context, notify func(error)) error {
-	if !a.running.TryLock() {
+	if !a.cycle.TryLock() {
 		return Conflict
 	}
-	defer a.running.Unlock()
+	defer a.cycle.Unlock()
 	defer a.store(Snapshot{})
 	for ctx.Err() == nil {
-		_, err := a.Sync(ctx)
+		_, err := a.syncOnce(ctx)
 		if ctx.Err() != nil {
 			break
 		}

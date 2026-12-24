@@ -100,6 +100,12 @@ func TestSync(t *testing.T) {
 	stop, cancel := context.WithCancel(ctx)
 	defer cancel()
 	if err := a.Run(stop, func(err error) {
+		if _, err := a.Sync(ctx); err != Conflict {
+			t.Error("manual sync during Run", err)
+		}
+		if err := a.Run(ctx, nil); err != Conflict {
+			t.Error("second Run", err)
+		}
 		cancel()
 		if err != nil {
 			t.Error(err)
@@ -154,6 +160,43 @@ func TestNativeSingleSelection(t *testing.T) {
 	o.Keys = []string{"fast"}
 	o.Config = nil
 	if s, err := ParseSnapshot([]byte(flags), "acme", "platform", o); err != nil || s.Config != nil || len(s.Flags) != 1 {
+		t.Fatal(err)
+	}
+}
+
+func TestCancelDuringSync(t *testing.T) {
+	entered := make(chan struct{})
+	b := binding("http://127.0.0.1:18081", "cnosc")
+	b.Token = func(ctx context.Context) (string, error) {
+		close(entered)
+		<-ctx.Done()
+		return "", ctx.Err()
+	}
+	c, err := NewConfig(b)
+	if err != nil {
+		t.Fatal(err)
+	}
+	a, err := c.NewAgent(optionsForTest())
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+	defer cancel()
+	done := make(chan error, 1)
+	go func() { _, err := a.Sync(ctx); done <- err }()
+	select {
+	case <-entered:
+	case <-ctx.Done():
+		t.Fatal("no request")
+	}
+	if err := a.Run(ctx, nil); err != Conflict {
+		t.Fatal(err)
+	}
+	cancel()
+	if err := <-done; err != Cancelled {
+		t.Fatal(err)
+	}
+	if _, err := a.Current(); err != Unavailable {
 		t.Fatal(err)
 	}
 }

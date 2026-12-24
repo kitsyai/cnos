@@ -213,8 +213,7 @@ export function controls(post: Post) {
       ...(o.config ? { config: o.config } : {}),
     };
     let active: SyncSnapshot | undefined,
-      busy = false,
-      running = false;
+      busy = false;
     function current(): SyncSnapshot {
       check(active && Date.parse(active.expires_at) > Date.now(), 'unavailable');
       return structuredClone(active);
@@ -222,6 +221,13 @@ export function controls(post: Post) {
     async function sync(cancel?: AbortSignal): Promise<SyncSnapshot> {
       check(!busy, 'conflict');
       busy = true;
+      try {
+        return await cycle(cancel);
+      } finally {
+        busy = false;
+      }
+    }
+    async function cycle(cancel?: AbortSignal): Promise<SyncSnapshot> {
       const timeout = AbortSignal.timeout(30000);
       const signal = cancel ? AbortSignal.any([cancel, timeout]) : timeout;
       try {
@@ -243,18 +249,16 @@ export function controls(post: Post) {
       } catch (e) {
         active = undefined;
         throw e instanceof HostedError ? e : new HostedError('unavailable');
-      } finally {
-        busy = false;
       }
     }
     async function run(signal: AbortSignal, notify?: (error?: HostedError) => void): Promise<void> {
-      check(!running, 'conflict');
-      running = true;
+      check(!busy, 'conflict');
+      busy = true;
       try {
         while (!signal.aborted) {
           let failure: HostedError | undefined;
           try {
-            await sync(signal);
+            await cycle(signal);
           } catch (e) {
             failure = e instanceof HostedError ? e : new HostedError('unavailable');
           }
@@ -267,7 +271,7 @@ export function controls(post: Post) {
           }
         }
       } finally {
-        running = false;
+        busy = false;
         active = undefined;
       }
     }

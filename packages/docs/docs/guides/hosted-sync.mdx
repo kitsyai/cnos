@@ -101,7 +101,7 @@ Use `client.Flag(ctx, "blue", "checkout.fast")` or `client.EvaluateFlags(ctx, "b
 
 ## Delivery and expiry
 
-Run one logical agent per workload ID and environment. Give independently polling replicas distinct IDs or share one native agent. The loop polls immediately and waits ten seconds after each attempt. Keep callbacks brief. On each pull the server projects the selected keys from one published revision. The SDK checks the entire response and requires acknowledgement before exposing the new snapshot. A changed channel or rule can invalidate an outstanding receipt. The loop retries on the next cycle.
+Run one logical agent per workload ID and environment. Give independently polling replicas distinct IDs or share one native agent. The loop polls immediately and waits ten seconds after each attempt. Keep callbacks brief. While the loop owns the agent, another loop or a manual sync on that agent returns a conflict. On each pull the server projects the selected keys from one published revision. The SDK checks the entire response and requires acknowledgement before exposing the new snapshot. A changed channel or rule can invalidate an outstanding receipt. The loop retries on the next cycle.
 
 Prefer reading `current()` or `Current()` at the point of use. A failure or stop clears the cache. The snapshot expires one minute after the cycle starts, including when disconnected. Revocation blocks subsequent reads. Copies already handed to an application cannot be recalled. Handle unavailable data explicitly. Never put credentials, selectors or snapshots in browser bundles, public responses or logs.
 

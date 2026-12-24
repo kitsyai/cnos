@@ -81,6 +81,21 @@ describe('CNOSC flag and channel sync', () => {
         .config,
     ).toEqual(delivery.config);
   });
+  it('rejects a loop during a manual sync and clears on cancellation', async () => {
+    const c = createConfigClient({
+      origin: 'https://example.invalid',
+      tenant: 'acme',
+      workspace: 'platform',
+      token: () => new Promise<string>(() => {}),
+    });
+    const a = c.createAgent(opts);
+    const ac = new AbortController();
+    const manual = a.sync(ac.signal);
+    await expect(a.run(ac.signal)).rejects.toThrow('conflict');
+    ac.abort();
+    await expect(manual).rejects.toThrow('cancelled');
+    expect(() => a.current()).toThrow('unavailable');
+  });
   it('evaluates, validates, acknowledges and clears failed or stopped cycles', async () => {
     let error = 0,
       acks = 0;
@@ -125,11 +140,17 @@ describe('CNOSC flag and channel sync', () => {
     await expect(a.sync()).rejects.toThrow('conflict');
     error = 0;
     const controller = new AbortController();
+    const conflicts: Promise<unknown>[] = [];
     await a.run(controller.signal, (err) => {
+      conflicts.push(
+        expect(a.sync()).rejects.toThrow('conflict'),
+        expect(a.run(controller.signal)).rejects.toThrow('conflict'),
+      );
       controller.abort();
       expect(err).toBeUndefined();
     });
     expect(() => a.current()).toThrow('unavailable');
+    await Promise.all(conflicts);
     error = 403;
     await expect(a.sync()).rejects.toThrow('denied');
   });
