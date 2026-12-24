@@ -48,10 +48,10 @@ export function decode(bytes: Uint8Array, limit: number, code: FailureCode): unk
 }
 
 // Snapshot typed inputs before any asynchronous credential lookup.
-export function snapshot(value: unknown): unknown {
+export function snapshot(value: unknown, limit = 16 << 10): unknown {
   try {
     const bytes = Buffer.from(JSON.stringify(value));
-    return decode(bytes, 16 << 10, 'invalid_request');
+    return decode(bytes, limit, 'invalid_request');
   } catch {
     throw new HostedError('invalid_request');
   }

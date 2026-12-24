@@ -1,0 +1,108 @@
+---
+title: Hosted feature flags and config sync
+description: Use CNOSC rollout decisions and follow published configuration in Go and Node services.
+---
+
+# Hosted feature flags and config sync
+
+Use the hosted client in a backend or worker. A one-off flag evaluation checks authorization on every call. An agent keeps a short-lived snapshot for repeated reads. Use CNOSC 0.6.0 or later for channel updates. CNOSC 0.5.0 supports flags alone. Use a CNOS build that includes the hosted sync APIs.
+
+## Set up the workload
+
+1. In Studio, create the flag `checkout.fast` in environment `blue`. An off flag evaluates to false. Percentage rollouts select a stable set of workload IDs.
+2. For configuration, publish the `shop` repository to `channels/blue`. The example selects `value.server.port` in authoring workspace `api`, profile `prod`.
+3. In Access, grant the workload `storefront` that exact flag and channel key. **Grant channel key** covers current and future published revisions. A pinned read grant alone cannot follow a channel. Omit the channel grant and the `config` option for flags alone. For config alone use an empty flag list and skip direct flag evaluation.
+4. Have the operator issue a workload credential. Keep the credential in a private file outside the source tree. Use the deployment key option for automatic session renewal. Each client reads the credential again on each request. Use HTTPS and a trusted service origin. For local development only, numeric loopback HTTP requires `allowLoopbackHTTP` in Node or `AllowLoopbackHTTP` in Go.
+
+Select 1–64 distinct keys across the two lists. Only explicitly authorized non-sensitive `value.*` scalar keys are eligible. Use the separate pinned config and Kaa APIs for secret references and payloads. The agent leaves pinned roots and runtime variables unchanged.
+
+## Node
+
+The following function uses a caller-owned AbortSignal. Supply a trusted credential file path and an application callback that handles an unavailable snapshot.
+
+```ts
+import { readFile } from 'node:fs/promises';
+import { createConfigClient, type SyncSnapshot } from '@kitsy/cnos/hosted';
+
+export async function watch(
+  file: string,
+  signal: AbortSignal,
+  onSnapshot: (s: SyncSnapshot | undefined) => void,
+) {
+  const client = createConfigClient({
+    origin: 'https://cnosc.example.com',
+    tenant: 'acme',
+    workspace: 'platform',
+    token: async () => (await readFile(file, 'utf8')).trim(),
+  });
+  const enabled = await client.flag('blue', 'checkout.fast', signal);
+  // A successful false is a decision. A failed read throws a HostedError.
+  if (enabled) console.log('Fast checkout is enabled');
+  const agent = client.createAgent({
+    workload_id: 'storefront',
+    environment: 'blue',
+    keys: ['checkout.fast'],
+    config: {
+      repository: 'shop',
+      authoring_workspace: 'api',
+      profile: 'prod',
+      keys: ['value.server.port'],
+    },
+  });
+  try {
+    await agent.run(signal, (err) => onSnapshot(err ? undefined : agent.current()));
+  } finally {
+    onSnapshot(undefined);
+  }
+}
+```
+
+Use `await agent.sync(signal)` for a single cycle. For multiple flag decisions in request order, use `await client.evaluateFlags('blue', keys, signal)`. The snapshot contains `flags[0].enabled` and `config?.values['value.server.port']`. Treat `expires_at` as an upper bound on use.
+
+## Go
+
+```go
+package storefront
+
+import (
+    "context"
+    "os"
+    "strings"
+
+    "github.com/kitsyai/cnos/packages/go/hosted"
+)
+
+func Watch(ctx context.Context, file string, consume func(hosted.Snapshot, error)) error {
+    client, err := hosted.NewConfig(hosted.Binding{
+        Origin: "https://cnosc.example.com", Tenant: "acme", Workspace: "platform",
+        Token: func(context.Context) (string, error) {
+            data, err := os.ReadFile(file)
+            return strings.TrimSpace(string(data)), err
+        },
+    })
+    if err != nil { return err }
+    agent, err := client.NewAgent(hosted.AgentOptions{
+        WorkloadID: "storefront", Environment: "blue", Keys: []string{"checkout.fast"},
+        Config: &hosted.ChannelSelection{
+            Repository: "shop", AuthoringWorkspace: "api", Profile: "prod",
+            Keys: []string{"value.server.port"},
+        },
+    })
+    if err != nil { return err }
+    defer consume(hosted.Snapshot{}, hosted.Unavailable)
+    return agent.Run(ctx, func(err error) {
+        if err != nil { consume(hosted.Snapshot{}, err); return }
+        consume(agent.Current())
+    })
+}
+```
+
+Use `client.Flag(ctx, "blue", "checkout.fast")` or `client.EvaluateFlags(ctx, "blue", keys)` for direct reads. Check the error before using a decision. For one cycle use `agent.Sync(ctx)`. A successful snapshot has `Flags[0].Enabled` and, for this selection, `Config.Values["value.server.port"]`. Integer values decode to `int64`. Check `ExpiresAt` on retained copies. Cancellation stops the loop with `hosted.Cancelled`.
+
+## Delivery and expiry
+
+Run one logical agent per workload ID and environment. Give independently polling replicas distinct IDs or share one native agent. The loop polls immediately and waits ten seconds after each attempt. Keep callbacks brief. While the loop owns the agent, another loop or a manual sync on that agent returns a conflict. On each pull the server projects the selected keys from one published revision. The SDK checks the entire response and requires acknowledgement before exposing the new snapshot. A changed channel or rule can invalidate an outstanding receipt. The loop retries on the next cycle.
+
+Prefer reading `current()` or `Current()` at the point of use. A failure or stop clears the cache. The snapshot expires one minute after the cycle starts, including when disconnected. Revocation blocks subsequent reads. Copies already handed to an application cannot be recalled. Handle unavailable data explicitly. Never put credentials, selectors or snapshots in browser bundles, public responses or logs.
+
+If you run `cnosc sync` separately, read bytes from its trusted private directory and call `parseSnapshot(bytes, tenant, workspace, options)` or `hosted.ParseSnapshot(raw, tenant, workspace, options)` on each use. Supply the expected scope and selection independently. Use `flags.snapshot.json` for flags alone and `sync.snapshot.json` when following config. Validation checks scope, selection and expiry. File ownership and permissions protect authenticity.

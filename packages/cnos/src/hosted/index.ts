@@ -1,3 +1,13 @@
+import { controls } from './sync.js';
+export { parseSnapshot } from './sync.js';
+export type {
+  FlagDecision,
+  AgentOptions,
+  ChannelSelection,
+  ChannelSnapshot,
+  SyncSnapshot,
+  SyncAgent,
+} from './sync.js';
 import { randomBytes } from 'node:crypto';
 import { decode, snapshot } from './json.js';
 import { beforeDispatch, endpoint } from './transport.js';
@@ -103,6 +113,7 @@ export function createConfigClient(binding: Binding) {
     return validateResult(raw, s);
   }
   return Object.freeze({
+    ...controls(post),
     readConfig,
     readJSON: (bytes: Uint8Array, signal?: AbortSignal) =>
       envelope(CONFIG, async () => {

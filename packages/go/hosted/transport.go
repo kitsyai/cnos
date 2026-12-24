@@ -124,7 +124,7 @@ func (e endpoint) send(ctx context.Context, path, access string, body []byte, to
 	defer clear(raw)
 	if valid {
 		fields, ok := object(raw)
-		if ok && ((secret && len(fields) == 1) || (!secret && len(fields) == 2 && str(fields["contract"]) == ConfigContract)) {
+		if ok && (((secret || path == "/v1/flags/evaluate" || strings.HasPrefix(path, "/v1/agents/")) && len(fields) == 1) || (path == "/v1/config/read" && len(fields) == 2 && str(fields["contract"]) == ConfigContract)) {
 			code := Error(str(fields["error"]))
 			switch res.StatusCode {
 			case 400:

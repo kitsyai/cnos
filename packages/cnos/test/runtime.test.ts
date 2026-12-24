@@ -339,6 +339,11 @@ describe('@kitsy/cnos root runtime entry', () => {
     // accepting a valid one (204).
     const handler = varReceiver('svc');
     const post = async (body: unknown, authenticated = true): Promise<number> => {
+      // Verification may need async I/O. Wait for the actual response to finish.
+      let finish!: (code: number) => void;
+      const completed = new Promise<number>((resolve) => {
+        finish = resolve;
+      });
       let status = 0;
       const res = {
         headersSent: false,
@@ -348,7 +353,7 @@ describe('@kitsy/cnos root runtime entry', () => {
           return this;
         },
         end() {
-          /* noop */
+          finish(status);
         },
       };
       handler(
@@ -360,10 +365,7 @@ describe('@kitsy/cnos root runtime entry', () => {
         } as never,
         res as never,
       );
-      for (let i = 0; i < 50 && status === 0; i += 1) {
-        await new Promise((resolve) => setImmediate(resolve));
-      }
-      return status;
+      return completed;
     };
 
     expect(await post({ values: { 'agentic.lanes.vinci': { enabled: 'not-a-boolean' } } })).toBe(422);
