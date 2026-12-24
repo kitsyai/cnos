@@ -53,6 +53,8 @@ sidebar:
         label: Workspaces and Monorepos
       - path: guides/remote-roots
         label: Remote Roots
+      - path: guides/hosted-sync
+        label: Hosted Flags and Config Sync
       - path: guides/profiles
         label: Profiles and Environments
       - path: guides/derived-values

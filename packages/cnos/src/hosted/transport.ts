@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import { request as http } from 'node:http';
 import { request as https } from 'node:https';
 import { decode } from './json.js';
@@ -12,10 +13,15 @@ import {
 } from './protocol.js';
 
 const maxBytes = 1 << 20;
-function upstream(status: number, body: unknown, secret: boolean): FailureCode | undefined {
+function upstream(
+  status: number,
+  body: unknown,
+  secret: boolean,
+  control: boolean,
+): FailureCode | undefined {
   if (
-    !exact(body, secret ? ['error'] : ['contract', 'error']) ||
-    (!secret && body.contract !== CONFIG)
+    !exact(body, secret || control ? ['error'] : ['contract', 'error']) ||
+    (!secret && !control && body.contract !== CONFIG)
   )
     return;
   const code = body.error;
@@ -69,6 +75,7 @@ export function endpoint(product: 'kaa' | 'cnosc', binding: Binding) {
   const url = origin(b);
   const secret = product === 'kaa';
   const prefix = secret ? 'X-Kaa' : 'X-CNOSC';
+  let session: { stamp: string; until: number; child: Promise<string> } | undefined;
   return async function post(
     path: string,
     body: string,
@@ -77,14 +84,67 @@ export function endpoint(product: 'kaa' | 'cnosc', binding: Binding) {
   ): Promise<unknown> {
     const timeout = AbortSignal.timeout(30000);
     const signal = cancel ? AbortSignal.any([cancel, timeout]) : timeout;
-    const token = await beforeDispatch(() => b.token(signal), signal);
+    let token = await beforeDispatch(() => b.token(signal), signal);
     check(!signal.aborted, 'cancelled');
+    if (!secret && typeof token === 'string' && token.startsWith('cnosc_r1_')) {
+      const match = /^cnosc_r1_([0-9a-f]{2,256})\.[a-f0-9]{64}$/.exec(token);
+      check(
+        match && match[1]!.length % 2 === 0 && id(Buffer.from(match[1]!, 'hex').toString()),
+        'denied',
+      );
+      const stamp = createHash('sha256').update(token).digest('hex');
+      const now = Date.now();
+      if (session?.stamp !== stamp || now >= session.until) {
+        // Renewal is shared. A single cancelled caller must not invalidate
+        // other waiters or dispatch its own operation after cancellation.
+        const child = send(
+          '/v1/workload/token',
+          '{}',
+          undefined,
+          AbortSignal.timeout(30000),
+          token,
+        ).then((result) => {
+          check(
+            exact(result, ['token', 'expires_in']) &&
+              result.expires_in === 900 &&
+              typeof result.token === 'string' &&
+              result.token.startsWith('cnosc_w1_' + match[1] + '.') &&
+              /^cnosc_w1_[a-f0-9]+\.[a-f0-9]{64}$/.test(result.token),
+            'integrity_failure',
+          );
+          return result.token;
+        });
+        session = { stamp, until: now + 14 * 60000, child };
+        void child.catch(() => {
+          if (session?.child === child) session = undefined;
+        });
+      }
+      const pending = session.child;
+      token = await new Promise<string>((resolve, reject) => {
+        const abort = () => reject(new HostedError('cancelled'));
+        signal.addEventListener('abort', abort, { once: true });
+        void pending
+          .then(resolve, reject)
+          .finally(() => signal.removeEventListener('abort', abort));
+      });
+      check(!signal.aborted, 'cancelled');
+    }
     check(
       typeof token === 'string' &&
         token.startsWith(product + '_w1_') &&
         /^[A-Za-z0-9_.-]+$/.test(token),
       'denied',
     );
+    return send(path, body, access, signal, token);
+  };
+  function send(
+    path: string,
+    body: string,
+    access: string | undefined,
+    signal: AbortSignal,
+    token: string,
+  ): Promise<unknown> {
+    const control = path === '/v1/flags/evaluate' || path.startsWith('/v1/agents/');
     let dispatched = false;
     const unknown = (): FailureCode =>
       secret && dispatched
@@ -119,6 +179,11 @@ export function endpoint(product: 'kaa' | 'cnosc', binding: Binding) {
           (res) => {
             const status = res.statusCode ?? 0;
             res.on('error', () => fail(unknown()));
+            if (path === '/v1/workload/token' && status === 429) {
+              fail('quota_exceeded');
+              res.destroy();
+              return;
+            }
             if (status === 401 || status === 403) {
               fail('denied');
               res.destroy();
@@ -151,7 +216,7 @@ export function endpoint(product: 'kaa' | 'cnosc', binding: Binding) {
               try {
                 const result = decode(Buffer.concat(chunks), maxBytes, malformed);
                 if (status === 200) resolve(result);
-                else fail(upstream(status, result, secret) ?? unknown());
+                else fail(upstream(status, result, secret, control) ?? unknown());
               } catch {
                 fail(malformed);
               }
@@ -169,5 +234,5 @@ export function endpoint(product: 'kaa' | 'cnosc', binding: Binding) {
         fail(unknown());
       }
     });
-  };
+  }
 }
