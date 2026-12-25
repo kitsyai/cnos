@@ -54,12 +54,29 @@ try {
     import assert from 'node:assert/strict';
     const require = createRequire(import.meta.url);
     for (const [name, keys] of Object.entries({
+      '@kitsy/cnos/hosted': ['createConfigClient', 'createKaaVault', 'createHostedCnos', 'parseSnapshot'],
       '@kitsy/cnos/authoring': ['validateAuthoring'],
       '@kitsy/cnos-var-server': ['stageVarCommand', 'committedVarView'],
       '@kitsy/cnos-var-rpc': ['materializeCommittedDelivery', 'varServiceDefinition'],
     })) {
       for (const api of [await import(name), require(name)]) {
         for (const key of keys) assert.equal(typeof api[key], 'function', name + '.' + key);
+        if (name === '@kitsy/cnos/hosted') {
+          const client = api.createConfigClient({
+            origin: 'https://cnosc.example.com', tenant: 'acme', workspace: 'platform',
+            token: () => { throw Error('unexpected credential lookup during setup'); },
+          });
+          for (const key of ['flag', 'evaluateFlags', 'createAgent']) {
+            assert.equal(typeof client[key], 'function', 'config client.' + key);
+          }
+          const agent = client.createAgent({
+            workload_id: 'storefront', environment: 'blue', keys: ['checkout.fast'],
+            config: { repository: 'shop', authoring_workspace: 'api', profile: 'prod', keys: ['value.server.port'] },
+          });
+          for (const key of ['sync', 'current', 'run']) {
+            assert.equal(typeof agent[key], 'function', 'sync agent.' + key);
+          }
+        }
       }
     }
   `);
